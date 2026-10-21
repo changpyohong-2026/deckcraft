@@ -38,6 +38,9 @@ format plus PPTX), scriptable by agents (CLI, JSON control channel, MCP), and av
   channel and the MCP server (headless or connected to the running app).
 - Web: `apps/deckcraft-web` runs the same UI in the browser (trunk; WebGPU with WebGL2 fallback),
   opening the sample deck; Open/Insert use the browser file picker, Save/Export download.
+- Save: Save and Save As default to `.pptx` (suggested name, dialog filter order, and a name typed
+  without an extension); `.deckcraft` stays the native format when asked for by name. A deck opened
+  or dropped from `.pptx`/`.potx`/`.ppsx` keeps its path, so Ctrl+S rewrites that file as PowerPoint.
 - Release CI: pushes to `release` build a draft GitHub Release (macOS universal dmg, Windows
   x64/x86 msi + zip, Linux AppImage/deb/rpm/tar.gz + Flatpak, FreeBSD tar.gz, web zip); signing
   secrets live in the `release` environment. Version: `cargo xtask version`.

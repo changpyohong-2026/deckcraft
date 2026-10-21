@@ -332,7 +332,7 @@ impl SlideApp {
             "app.insertPictureDialog" => self.pick_and_insert("picture", "insert.picture"),
             "app.insertAudioDialog" => self.pick_and_insert("audio", "insert.audio"),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
-            "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
+            "app.saveAsDialog" => self.save_as_dialog(deckcraft_engine::cmd::file::DEFAULT_SAVE_EXT),
             "app.exportDialog" => self.dialog = Some(dialogs::Dialog::new("export")),
             "app.dialog" => {
                 let d = p.get("id").and_then(Value::as_str).ok_or("missing `id`")?;
@@ -399,7 +399,9 @@ impl SlideApp {
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
                 match self.session.execute("file.saveAs", &json!({"path": path})) {
-                    Ok(_) => {
+                    Ok(saved) => {
+                        // The engine may have completed the name (a typed name gets `.pptx`).
+                        let path = saved["path"].as_str().map(String::from).unwrap_or(path);
                         self.set_status(format!("Saved {path}"));
                         self.ui.recent.retain(|p| *p != path);
                         self.ui.recent.insert(0, path);
@@ -438,7 +440,7 @@ impl SlideApp {
                 Err(e) => self.set_status(e.to_string()),
             }
         } else {
-            self.save_as_dialog("deckcraft");
+            self.save_as_dialog(deckcraft_engine::cmd::file::DEFAULT_SAVE_EXT);
         }
     }
 
@@ -456,7 +458,7 @@ impl SlideApp {
                 UiRequest::Message { text } => self.set_status(text),
                 UiRequest::PickFile { purpose } => {
                     if purpose == "saveAs" {
-                        self.save_as_dialog("deckcraft");
+                        self.save_as_dialog(deckcraft_engine::cmd::file::DEFAULT_SAVE_EXT);
                     }
                 }
                 UiRequest::Media { action, shape, ms } => {
@@ -563,11 +565,28 @@ impl SlideApp {
         // delivers them through `Services::inbox`.
         #[cfg(not(target_arch = "wasm32"))]
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
-            let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped file".into());
-            match f.bytes() {
-                Ok(bytes) => self.open_or_insert_bytes(&name, &bytes),
-                Err(e) => self.set_status(e),
+            self.open_dropped(f.path(), || f.bytes());
+        }
+    }
+
+    /// A file dropped on the window. Presentations open from their path, like File > Open, so the
+    /// document remembers where it came from and Save writes it back in the same format; other
+    /// files (pictures, media, outlines) are read and inserted.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_dropped(&mut self, path: &std::path::Path, read: impl FnOnce() -> Result<Vec<u8>, String>) {
+        let path_str = path.to_string_lossy().to_string();
+        let is_presentation =
+            ["deckcraft", "slidecraft", "pptx", "potx", "ppsx"].iter().any(|e| path.extension().is_some_and(|x| x.eq_ignore_ascii_case(e)));
+        if is_presentation {
+            if let Err(e) = self.open_path(&path_str) {
+                self.set_status(e);
             }
+            return;
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped file".into());
+        match read() {
+            Ok(bytes) => self.open_or_insert_bytes(&name, &bytes),
+            Err(e) => self.set_status(e),
         }
     }
 
@@ -838,4 +857,142 @@ pub fn now_ms() -> f64 {
 #[cfg(target_arch = "wasm32")]
 fn js_now() -> f64 {
     js_sys::Date::now()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use deckcraft_engine::Session;
+    use serde_json::json;
+
+    use super::*;
+
+    /// An app whose save dialog records the suggested names and answers with `answer`.
+    fn app_answering(answer: Option<String>) -> (SlideApp, Rc<RefCell<Vec<String>>>) {
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let services = Services {
+            pick_save: Some(Box::new(move |name: &str| {
+                seen.borrow_mut().push(name.to_string());
+                answer.clone()
+            })),
+            ..Default::default()
+        };
+        (SlideApp::new(Session::with_new(), services), asked)
+    }
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("deckcraft-ui-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn has(bytes: &[u8], needle: &str) -> bool {
+        bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
+    /// A `.pptx` (or `.potx`/`.ppsx`) written by DeckCraft itself, to open from a path.
+    fn pptx_file(dir: &std::path::Path, name: &str, app: &SlideApp) -> String {
+        let path = dir.join(name);
+        let bytes = deckcraft_engine::cmd::file::save_bytes(&app.session.active().unwrap().doc, "pptx").unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn save_of_a_new_deck_suggests_pptx() {
+        let (mut app, asked) = app_answering(None);
+        app.save();
+        let asked = asked.borrow();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].ends_with(".pptx") && !asked[0].contains(".deckcraft"), "suggested {:?}", asked[0]);
+    }
+
+    #[test]
+    fn save_as_command_suggests_pptx_even_for_a_deck_opened_from_deckcraft() {
+        let d = dir("saveas-suggest");
+        let (mut app, asked) = app_answering(None);
+        let native = d.join("in.deckcraft");
+        std::fs::write(&native, deckcraft_engine::cmd::file::save_bytes(&app.session.active().unwrap().doc, "deckcraft").unwrap()).unwrap();
+        app.open_path(&native.to_string_lossy()).unwrap();
+        app.run("app.saveAsDialog", json!({})).unwrap();
+        let asked = asked.borrow();
+        assert_eq!(asked.as_slice(), ["in.pptx"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pick_file_request_for_save_as_suggests_pptx() {
+        let (mut app, asked) = app_answering(None);
+        // `file.save` on a deck without a path leaves a PickFile request for the UI.
+        app.session.execute("file.save", &json!({})).unwrap();
+        app.drain_requests();
+        let asked = asked.borrow();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].ends_with(".pptx"), "suggested {:?}", asked[0]);
+    }
+
+    #[test]
+    fn typed_name_without_extension_is_saved_as_pptx() {
+        let d = dir("typed-noext");
+        let typed = d.join("my talk");
+        let (mut app, _) = app_answering(Some(typed.to_string_lossy().to_string()));
+        app.save();
+        let want = d.join("my talk.pptx");
+        let bytes = std::fs::read(&want).unwrap();
+        assert!(has(&bytes, "[Content_Types].xml") && !has(&bytes, "presentation.json"));
+        assert!(!typed.exists());
+        assert_eq!(app.ui.recent.first().map(String::as_str), want.to_str(), "recent files lists the completed name");
+        assert_eq!(app.status.as_ref().map(|s| s.0.clone()), Some(format!("Saved {}", want.display())));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn typed_deckcraft_extension_is_still_native() {
+        let d = dir("typed-native");
+        let typed = d.join("talk.deckcraft");
+        let (mut app, _) = app_answering(Some(typed.to_string_lossy().to_string()));
+        app.save();
+        let bytes = std::fs::read(&typed).unwrap();
+        assert!(has(&bytes, "presentation.json") && !has(&bytes, "[Content_Types].xml"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn deck_opened_from_pptx_saves_back_to_pptx_without_a_dialog() {
+        let d = dir("opened-pptx");
+        let (mut app, asked) = app_answering(None);
+        for name in ["in.pptx", "in.potx", "in.ppsx"] {
+            let path = pptx_file(&d, name, &app);
+            app.open_path(&path).unwrap();
+            assert_eq!(app.session.active().unwrap().path.as_deref(), Some(path.as_str()));
+            app.run("shape.insert", json!({"preset": "rect", "rect": [10, 10, 50, 50], "text": "EDITED"})).unwrap();
+            app.save(); // Ctrl+S
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(has(&bytes, "[Content_Types].xml") && !has(&bytes, "presentation.json"), "{name} is still a PowerPoint package");
+        }
+        assert!(asked.borrow().is_empty(), "Ctrl+S on a deck with a path does not ask for one");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dropped_presentation_keeps_its_path_so_save_writes_pptx() {
+        let d = dir("dropped-pptx");
+        let (mut app, asked) = app_answering(None);
+        let path = pptx_file(&d, "dropped.pptx", &app);
+        let before = app.session.documents().len();
+        // The bytes are never read: presentations open from their path.
+        app.open_dropped(std::path::Path::new(&path), || Err("must not be read".into()));
+        assert_eq!(app.session.documents().len(), before + 1);
+        assert_eq!(app.session.active().unwrap().path.as_deref(), Some(path.as_str()));
+        app.run("shape.insert", json!({"preset": "rect", "rect": [10, 10, 50, 50], "text": "EDITED"})).unwrap();
+        app.save();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(has(&bytes, "[Content_Types].xml") && !has(&bytes, "presentation.json"));
+        assert!(asked.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

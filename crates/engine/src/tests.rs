@@ -366,3 +366,104 @@ fn freeform_tools_and_command() {
         g => panic!("{g:?}"),
     }
 }
+
+fn save_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("deckcraft-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn contains(bytes: &[u8], needle: &str) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+/// `true` for a PowerPoint package, `false` for the native zip (names sit uncompressed in the zip's local headers).
+fn is_pptx(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK") && contains(bytes, "[Content_Types].xml") && !contains(bytes, "presentation.json")
+}
+
+fn is_native(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK") && contains(bytes, "presentation.json") && !contains(bytes, "[Content_Types].xml")
+}
+
+#[test]
+fn default_extension_is_pptx_only_when_none_was_typed() {
+    use cmd::file::with_default_extension as ext;
+    assert_eq!(cmd::file::DEFAULT_SAVE_EXT, "pptx");
+    assert_eq!(ext("/tmp/deck"), "/tmp/deck.pptx");
+    assert_eq!(ext("/tmp/a.b/deck"), "/tmp/a.b/deck.pptx", "a dot in a folder name is not an extension");
+    for kept in
+        ["/tmp/deck.pptx", "/tmp/deck.PPTX", "/tmp/deck.potx", "/tmp/deck.ppsx", "/tmp/deck.deckcraft", "/tmp/deck.v2", "/tmp/.pptx", "/tmp/deck.pdf"]
+    {
+        assert_eq!(ext(kept), kept);
+    }
+}
+
+#[test]
+fn save_as_without_extension_writes_pptx() {
+    let dir = save_dir("save-noext");
+    let mut s = session();
+    let typed = dir.join("my deck");
+    let r = s.execute("file.saveAs", &json!({"path": typed.to_string_lossy()})).unwrap();
+    let want = dir.join("my deck.pptx");
+    assert_eq!(r["path"], want.to_string_lossy().as_ref());
+    assert!(is_pptx(&std::fs::read(&want).unwrap()));
+    assert!(!typed.exists(), "no extensionless file is written");
+    assert_eq!(s.doc().unwrap().path.as_deref(), want.to_str(), "the document remembers the completed name");
+    // `file.save` with a typed path behaves the same.
+    let other = dir.join("other");
+    let r = s.execute("file.save", &json!({"path": other.to_string_lossy()})).unwrap();
+    assert!(r["path"].as_str().unwrap().ends_with("other.pptx"));
+    assert!(is_pptx(&std::fs::read(dir.join("other.pptx")).unwrap()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn explicit_deckcraft_extension_or_format_stays_native() {
+    let dir = save_dir("save-native");
+    let mut s = session();
+    let native = dir.join("deck.deckcraft");
+    s.execute("file.saveAs", &json!({"path": native.to_string_lossy()})).unwrap();
+    assert!(is_native(&std::fs::read(&native).unwrap()));
+    // An explicit `format` is not second-guessed, even for a bare name.
+    let bare = dir.join("bare");
+    s.execute("file.save", &json!({"path": bare.to_string_lossy(), "format": "deckcraft"})).unwrap();
+    assert!(is_native(&std::fs::read(&bare).unwrap()));
+    // A document whose own remembered path has no extension keeps that path on plain Save.
+    s.execute("file.save", &json!({})).unwrap();
+    assert!(is_native(&std::fs::read(&bare).unwrap()));
+    assert!(!dir.join("bare.pptx").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn opened_pptx_keeps_its_path_and_save_rewrites_pptx() {
+    let dir = save_dir("save-opened-pptx");
+    let mut s = session();
+    for name in ["in.pptx", "in.potx", "in.ppsx"] {
+        let path = dir.join(name);
+        let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "pptx").unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        s.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+        assert_eq!(s.doc().unwrap().path.as_deref(), path.to_str(), "{name}: the opened document keeps its path");
+        let before = s.doc().unwrap().current_slide().unwrap().shapes.len();
+        s.execute("shape.insert", &json!({"preset": "roundRect", "rect": [100, 100, 200, 100], "text": "EDITED"})).unwrap();
+        s.execute("file.save", &json!({})).unwrap(); // Ctrl+S
+        assert!(is_pptx(&std::fs::read(&path).unwrap()), "{name}: Ctrl+S rewrites a PowerPoint package");
+        assert_eq!(s.doc().unwrap().path.as_deref(), path.to_str());
+        // Reopening shows the edit.
+        s.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+        assert_eq!(s.doc().unwrap().current_slide().unwrap().shapes.len(), before + 1, "{name}: edit survives the round trip");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_without_a_path_asks_the_ui_for_one() {
+    let mut s = session();
+    assert!(s.doc().unwrap().path.is_none());
+    let r = s.execute("file.save", &json!({})).unwrap();
+    assert_eq!(r["needsPath"], true);
+    assert!(matches!(s.ui_requests.as_slice(), [UiRequest::PickFile { purpose }] if purpose == "saveAs"));
+}

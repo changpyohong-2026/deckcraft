@@ -79,6 +79,17 @@ fn save_prefs(app: &SlideApp) {
     }
 }
 
+/// Save dialog for a suggested name. Presentations (Save, Save As) list PowerPoint first and
+/// DeckCraft second; other names (PDF, PNG, ... exports) get no filter, as before.
+fn save_dialog(name: &str) -> rfd::FileDialog {
+    let d = rfd::FileDialog::new().set_file_name(name);
+    let ext = std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("pptx" | "deckcraft") => d.add_filter("PowerPoint", &["pptx"]).add_filter("DeckCraft", &["deckcraft"]),
+        _ => d,
+    }
+}
+
 fn services() -> Services {
     Services {
         pick_open: Some(Box::new(|purpose: &str| {
@@ -98,7 +109,7 @@ fn services() -> Services {
             };
             d.pick_file().map(|p| p.to_string_lossy().to_string())
         })),
-        pick_save: Some(Box::new(|name: &str| rfd::FileDialog::new().set_file_name(name).save_file().map(|p| p.to_string_lossy().to_string()))),
+        pick_save: Some(Box::new(|name: &str| save_dialog(name).save_file().map(|p| p.to_string_lossy().to_string()))),
         read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
         write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
         clipboard_image: Some(Box::new(|| {

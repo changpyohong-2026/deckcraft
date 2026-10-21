@@ -153,6 +153,20 @@ pub fn format_for_path(path: &str) -> &'static str {
     }
 }
 
+/// Extension Save and Save As offer, and give a name typed without one: PowerPoint's `.pptx`.
+/// The native `.deckcraft` format is only written when asked for by name (or `format`).
+pub const DEFAULT_SAVE_EXT: &str = "pptx";
+
+/// `path` as typed in a save dialog. A name with no extension gets [`DEFAULT_SAVE_EXT`]; any
+/// extension (`.deckcraft` included) is kept as typed.
+pub fn with_default_extension(path: &str) -> String {
+    if format_for_path(path) != "deckcraft" || std::path::Path::new(path).extension().is_some() {
+        path.to_string()
+    } else {
+        format!("{path}.{DEFAULT_SAVE_EXT}")
+    }
+}
+
 fn mark_saved(s: &mut Session, path: Option<String>) -> Result<()> {
     let st = s.doc_mut()?;
     st.saved_doc = st.doc.clone();
@@ -180,12 +194,19 @@ fn write_file(_path: &str, _bytes: &[u8]) -> Result<()> {
 }
 
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
-    let path = str_param(p, "path").map(String::from).or_else(|| s.active().and_then(|d| d.path.clone()));
+    let explicit_format = str_param(p, "format");
+    let path = match str_param(p, "path") {
+        // A typed name without an extension is a PowerPoint file, not the native format. The
+        // document's own remembered path is never renamed.
+        Some(typed) if explicit_format.is_none() => Some(with_default_extension(typed)),
+        Some(typed) => Some(typed.to_string()),
+        None => s.active().and_then(|d| d.path.clone()),
+    };
     let Some(path) = path else {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });
         return Ok(json!({"needsPath": true}));
     };
-    let format = str_param(p, "format").unwrap_or(format_for_path(&path));
+    let format = explicit_format.unwrap_or(format_for_path(&path));
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     write_file(&path, &bytes)?;
     mark_saved(s, Some(path.clone()))?;
