@@ -34,8 +34,11 @@ pub enum PptxError {
 }
 
 /// Does this look like an OOXML package (zip with `[Content_Types].xml`)?
+///
+/// The entry is looked up in the zip central directory, so it is found wherever the writer put it
+/// (LibreOffice, for one, does not write it first).
 pub fn sniff(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PK") && bytes.windows(19).take(4096).any(|w| w == b"[Content_Types].xml")
+    bytes.starts_with(b"PK") && zip::ZipArchive::new(std::io::Cursor::new(bytes)).is_ok_and(|z| z.file_names().any(|n| n == "[Content_Types].xml"))
 }
 
 /// Read a `.pptx` / `.potx` / `.ppsx` package.
