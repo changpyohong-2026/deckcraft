@@ -418,3 +418,7 @@
 	Black Screen	검은 화면
 	White Screen	흰 화면
 	Hide Ink Markup	잉크 표시 숨기기
+# Edit-view context menu and tooltips (branch local/shortcuts, 2026-12-02).
+	Paste Options	붙여넣기 옵션
+	Keep Text Only	텍스트만 유지
+	Search commands	명령 검색

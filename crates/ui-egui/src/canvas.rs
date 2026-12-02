@@ -564,15 +564,67 @@ fn draw_preview(app: &SlideApp, p: &egui::Painter, xf: Xf, x: Xfrm, t: &Tokens) 
 }
 
 fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
+    // Right click selects the object under the pointer first (PowerPoint); on empty slide area it
+    // clears the selection so the slide menu shows. Text being edited keeps its caret.
+    if resp.secondary_clicked() && app.session.active().is_some_and(|d| d.selection.text.is_none()) {
+        let selected = app.session.active().map(|d| d.selection.shapes.clone()).unwrap_or_default();
+        match app.session.tool.hover.clone() {
+            Some(Hit::Shape { id, .. }) if !selected.contains(&id) => {
+                let _ = app.run("edit.select", json!({"ids": [id]}));
+            }
+            None if !selected.is_empty() => {
+                let _ = app.run("edit.select", json!({"ids": []}));
+            }
+            _ => {}
+        }
+    }
     resp.context_menu(|ui| {
         let has_sel = app.session.active().is_some_and(|d| !d.selection.shapes.is_empty());
+        let editing = app.session.active().is_some_and(|d| d.selection.text.is_some());
         for (l, id) in [("Cut", "edit.cut"), ("Copy", "edit.copy"), ("Paste", "edit.paste")] {
             if ui.add_enabled(crate::ribbon::enabled(app, id), egui::Button::new(tl!(l))).clicked() {
                 let _ = app.run(id, json!({}));
                 ui.close();
             }
         }
+        ui.menu_button(tl!("Paste Options"), |ui| {
+            for (l, id) in [("Keep Text Only", "edit.pasteText")] {
+                if ui.add_enabled(crate::ribbon::enabled(app, id), egui::Button::new(tl!(l))).clicked() {
+                    let _ = app.run(id, json!({}));
+                    ui.close();
+                }
+            }
+        });
         ui.separator();
+        if editing {
+            if ui.button(tl!("Paragraph…")).clicked() {
+                app.dialog = Some(crate::dialogs::Dialog::new("paragraph"));
+                ui.close();
+            }
+            ui.menu_button(tl!("Bullets"), |ui| {
+                crate::ribbon::menu_item(app, ui, crate::icons::Icon::Bullets, "Bullets", "format.bullets", json!({}));
+                if ui.button(tl!("None")).clicked() {
+                    let _ = app.run("format.bullets", json!({"on": false}));
+                    ui.close();
+                }
+            });
+            ui.menu_button(tl!("Numbering"), |ui| {
+                crate::ribbon::menu_item(app, ui, crate::icons::Icon::Numbering, "Numbering", "format.numbering", json!({}));
+                if ui.button(tl!("None")).clicked() {
+                    let _ = app.run("format.numbering", json!({"on": false}));
+                    ui.close();
+                }
+            });
+            if ui.button(tl!("Link…")).clicked() {
+                app.dialog = Some(crate::dialogs::Dialog::new("hyperlink"));
+                ui.close();
+            }
+            if ui.button(tl!("Format Shape…")).clicked() {
+                let _ = app.run("view.pane", json!({"pane": "format"}));
+                ui.close();
+            }
+            return;
+        }
         if has_sel {
             if ui.button(tl!("Edit Text")).clicked() {
                 let _ = app.run("text.edit", json!({}));
@@ -589,6 +641,7 @@ fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
             ui.menu_button(tl!("Group"), |ui| {
                 crate::ribbon::menu_item(app, ui, crate::icons::Icon::Group, "Group", "arrange.group", json!({}));
                 crate::ribbon::menu_item(app, ui, crate::icons::Icon::Ungroup, "Ungroup", "arrange.ungroup", json!({}));
+                crate::ribbon::menu_item(app, ui, crate::icons::Icon::Group, "Regroup", "arrange.regroup", json!({}));
             });
             if ui.button(tl!("Link…")).clicked() {
                 app.dialog = Some(crate::dialogs::Dialog::new("hyperlink"));
