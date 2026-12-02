@@ -58,7 +58,10 @@ impl Lang {
         match self {
             Lang::En => &[],
             Lang::Ko => KO.get_or_init(|| {
-                [include_str!("ko/local.tsv"), include_str!("ko/deckcraft.tsv"), include_str!("ko/common.tsv")].into_iter().map(Catalog::parse).collect()
+                [include_str!("ko/local.tsv"), include_str!("ko/deckcraft.tsv"), include_str!("ko/common.tsv")]
+                    .into_iter()
+                    .map(Catalog::parse)
+                    .collect()
             }),
         }
     }

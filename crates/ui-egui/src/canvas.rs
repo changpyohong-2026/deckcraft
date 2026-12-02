@@ -337,7 +337,8 @@ fn ime(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf: Xf) {
     ctx.output_mut(|o| {
         // egui-winit places the platform's IME window at `rect` (`set_ime_cursor_area`), so it is the caret:
         // an IME that draws the composition itself (XIM over-the-spot) then draws it where it is typed.
-        o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect: cursor_rect, cursor_rect, should_interrupt_composition: false });
+        o.ime =
+            Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect: cursor_rect, cursor_rect, should_interrupt_composition: false });
     });
 }
 

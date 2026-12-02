@@ -389,7 +389,9 @@ pub fn find_system_face(family: &str, style: &str, file_hints: &[&str]) -> Optio
                 if !hints.iter().any(|h| name.contains(h.as_str())) {
                     continue;
                 }
-                if let Some((index, ..)) = file_faces(&p).into_iter().find(|(_, f, s)| f.eq_ignore_ascii_case(family) && s.eq_ignore_ascii_case(style)) {
+                if let Some((index, ..)) =
+                    file_faces(&p).into_iter().find(|(_, f, s)| f.eq_ignore_ascii_case(family) && s.eq_ignore_ascii_case(style))
+                {
                     return Some((p, index));
                 }
             }

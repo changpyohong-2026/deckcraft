@@ -179,7 +179,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     bold.extend(defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     defs.families.insert(FontFamily::Name("bold".into()), bold);
     let hangul = system_hangul_face();
-    apply_user_fonts(&mut defs, &[("regular", FontFamily::Proportional), ("bold", FontFamily::Name("bold".into()))], hangul.as_ref().map(|(p, _)| p.as_path()));
+    apply_user_fonts(
+        &mut defs,
+        &[("regular", FontFamily::Proportional), ("bold", FontFamily::Name("bold".into()))],
+        hangul.as_ref().map(|(p, _)| p.as_path()),
+    );
     if let Some((path, index)) = hangul {
         add_hangul_fallback(&mut defs, &path, index);
     }
@@ -225,7 +229,10 @@ fn apply_user_fonts(fonts: &mut FontDefinitions, slots: &[(&str, FontFamily)], s
     if std::env::var_os("CRAFT_UI_FONTS").is_some_and(|v| v == "0") {
         return;
     }
-    let Some(base) = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config"))) else {
+    let Some(base) = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
+    else {
         return;
     };
     let dir = base.join("craft-ui-fonts");

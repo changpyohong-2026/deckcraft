@@ -2,7 +2,7 @@
 //! `cargo run --release -p deckcraft-ui-egui --example korean_shots -- <out_dir> [lang]`
 //! Writes `<out_dir>/<lang>_{home,insert,preferences,palette,editing}.png`; `lang` is `ko` (default) or `en`.
 
-use deckcraft_ui_egui::{SlideApp, Services, dialogs::Dialog};
+use deckcraft_ui_egui::{Services, SlideApp, dialogs::Dialog};
 use serde_json::json;
 
 fn main() -> Result<(), String> {
