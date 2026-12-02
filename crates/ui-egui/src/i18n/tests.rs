@@ -79,3 +79,17 @@ fn korean_covers_menus_and_command_labels() {
     eprintln!("engine commands: {}, UI commands: {}, missing Korean: {missing:?}", cmds.len(), crate::UI_COMMANDS.len());
     assert!(missing.is_empty(), "{missing:?}");
 }
+
+/// The language preference is saved in `ui.json` as `interfaceLanguage`; older files without it
+/// read as `auto`.
+#[test]
+fn interface_language_preference_round_trips() {
+    let old: crate::UiState = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.interface_language, "auto");
+    let mut ui = crate::UiState::default();
+    ui.interface_language = "ko".into();
+    let v = serde_json::to_value(&ui).unwrap();
+    assert_eq!(v["interfaceLanguage"], "ko");
+    let back: crate::UiState = serde_json::from_value(v).unwrap();
+    assert_eq!(Lang::from_pref(&back.interface_language), Lang::Ko);
+}
