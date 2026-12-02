@@ -178,15 +178,50 @@ pub fn install_fonts(ctx: &egui::Context) {
     let mut bold: Vec<String> = names.iter().filter(|(fam, st, _)| *fam == "Inter" && *st == "SemiBold").map(|(_, _, n)| n.clone()).collect();
     bold.extend(defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     defs.families.insert(FontFamily::Name("bold".into()), bold);
-    apply_user_fonts(&mut defs, &[("regular", FontFamily::Proportional), ("bold", FontFamily::Name("bold".into()))]);
+    let hangul = system_hangul_face();
+    apply_user_fonts(&mut defs, &[("regular", FontFamily::Proportional), ("bold", FontFamily::Name("bold".into()))], hangul.as_ref().map(|(p, _)| p.as_path()));
+    if let Some((path, index)) = hangul {
+        add_hangul_fallback(&mut defs, &path, index);
+    }
     ctx.set_fonts(defs);
+}
+
+/// Korean interface text (menus in 한국어, Hangul typed into dialogs): the installed Noto Sans
+/// CJK KR face (or Noto Sans KR), found at runtime and never embedded. The user's interface
+/// fonts may lack Hangul (Cooper BT has none), so it goes last in every family: they keep every
+/// glyph they have and Hangul comes from here. `CRAFT_UI_HANGUL=0` turns it off.
+fn system_hangul_face() -> Option<(std::path::PathBuf, u32)> {
+    if std::env::var_os("CRAFT_UI_HANGUL").is_some_and(|v| v == "0") {
+        return None;
+    }
+    const HINTS: &[&str] = &["notosanscjk", "notosanskr", "noto-sans-cjk", "noto_sans_cjk"];
+    ["Noto Sans CJK KR", "Noto Sans KR"].iter().find_map(|fam| deckcraft_fonts::find_system_face(fam, "Regular", HINTS))
+}
+
+/// Append face `index` of the font file at `path` to every family (see [`system_hangul_face`]).
+fn add_hangul_fallback(fonts: &mut FontDefinitions, path: &std::path::Path, index: u32) {
+    let Ok(meta) = std::fs::metadata(path) else { return };
+    if !meta.is_file() || meta.len() > 64 << 20 {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let name = "system-hangul".to_string();
+    log::info!("interface Hangul fallback: {} (face {index})", path.display());
+    let mut data = FontData::from_owned(bytes);
+    data.index = index;
+    fonts.font_data.insert(name.clone(), std::sync::Arc::new(data));
+    for family in fonts.families.values_mut() {
+        family.push(name.clone());
+    }
 }
 
 /// Interface faces the user chose, read at runtime from `~/.config/craft-ui-fonts/` (or
 /// `$XDG_CONFIG_HOME/craft-ui-fonts/`, shared by the Crafting Apps): `<slot>.ttf` for each
 /// slot, each optional (symlinks work); never embedded. `CRAFT_UI_FONTS=0` turns them off.
 /// Each face goes first in its families; the existing stack stays behind it for missing glyphs.
-fn apply_user_fonts(fonts: &mut FontDefinitions, slots: &[(&str, FontFamily)]) {
+/// `same_as_hangul`: the system Hangul face's file; a `fallback.*` that is that file is skipped
+/// (it is added once, with the Korean face, by [`add_hangul_fallback`]).
+fn apply_user_fonts(fonts: &mut FontDefinitions, slots: &[(&str, FontFamily)], same_as_hangul: Option<&std::path::Path>) {
     if std::env::var_os("CRAFT_UI_FONTS").is_some_and(|v| v == "0") {
         return;
     }
@@ -216,6 +251,11 @@ fn apply_user_fonts(fonts: &mut FontDefinitions, slots: &[(&str, FontFamily)]) {
         if !meta.is_file() || meta.len() > 32 << 20 {
             continue;
         }
+        if let Some(h) = same_as_hangul
+            && std::fs::canonicalize(&path).ok() == std::fs::canonicalize(h).ok()
+        {
+            break;
+        }
         let Ok(bytes) = std::fs::read(&path) else { continue };
         let name = "user-fallback".to_string();
         log::info!("interface fallback font: {}", path.display());
@@ -237,4 +277,26 @@ pub fn font(size: f32) -> egui::FontId {
 
 pub fn to_color32(c: deckcraft_color::Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With Noto Sans CJK KR installed, every interface family draws Hangul (after the user's
+    /// faces, which may lack it).
+    #[test]
+    fn interface_families_draw_hangul_when_a_korean_face_is_installed() {
+        let Some((path, index)) = system_hangul_face() else {
+            eprintln!("no Noto Sans CJK KR / Noto Sans KR installed: nothing to check");
+            return;
+        };
+        eprintln!("Hangul face: {} #{index}", path.display());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        for f in [font(13.0), bold(13.0)] {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&f, "파일 홈 삽입 한글")), "{f:?}");
+        }
+    }
 }

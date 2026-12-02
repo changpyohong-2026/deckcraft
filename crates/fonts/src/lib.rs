@@ -10,7 +10,7 @@
 
 mod fontdb;
 
-pub use fontdb::{FALLBACK_FAMILY, FaceRef, FontDb, FontFace, LAST_RESORT_FAMILY, base_style, bundled, substitutes, system_font_dirs};
+pub use fontdb::{FALLBACK_FAMILY, FaceRef, FontDb, FontFace, LAST_RESORT_FAMILY, base_style, bundled, find_system_face, substitutes, system_font_dirs};
 pub use harfrust::Feature;
 use harfrust::{Direction, ShapeOptions, Tag, UnicodeBuffer};
 pub use kurbo::BezPath;
@@ -184,6 +184,21 @@ pub fn first_glyph(face: &FontFace, chars: &[char]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Debian/Ubuntu's `fonts-noto-cjk` collection: the Korean face is the second (index 1,
+    /// `fc-query -f '%{index} %{family[0]}\n'`). Skipped where it isn't installed.
+    #[test]
+    fn find_system_face_returns_the_korean_face_of_the_cjk_collection() {
+        let ttc = std::path::Path::new("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
+        if !ttc.is_file() {
+            return;
+        }
+        let (path, index) = find_system_face("Noto Sans CJK KR", "Regular", &["notosanscjk"]).expect("found");
+        if path == ttc {
+            assert_eq!(index, 1);
+        }
+        assert!(find_system_face("No Such Family", "Regular", &["notosanscjk"]).is_none());
+    }
 
     fn any_face() -> std::sync::Arc<FontFace> {
         FontDb::global().face(DEFAULT_FAMILY, "Regular")

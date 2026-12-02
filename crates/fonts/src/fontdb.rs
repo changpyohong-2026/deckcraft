@@ -303,6 +303,12 @@ fn face_names(f: &skrifa::FontRef<'_>) -> Option<(String, String)> {
 /// variable font is cataloged under its default style; its named instances appear once it loads.
 #[cfg(not(target_arch = "wasm32"))]
 fn file_face_names(path: &std::path::Path) -> Vec<(String, String)> {
+    file_faces(path).into_iter().map(|(_, family, style)| (family, style)).collect()
+}
+
+/// Like [`file_face_names`], with each face's index in the file (for a collection).
+#[cfg(not(target_arch = "wasm32"))]
+fn file_faces(path: &std::path::Path) -> Vec<(u32, String, String)> {
     use std::io::{Read, Seek, SeekFrom};
     /// Caps on what a (possibly damaged) file can make the scan read.
     const MAX_FACES: u32 = 256;
@@ -325,7 +331,8 @@ fn file_face_names(path: &std::path::Path) -> Vec<(String, String)> {
     };
     starts
         .into_iter()
-        .filter_map(|start| {
+        .zip(0u32..)
+        .filter_map(|(start, index)| {
             let dir = read_at(start.into(), 12)?;
             let tables = u16::from_be_bytes(dir.get(4..6)?.try_into().ok()?) as usize;
             let records = read_at(u64::from(start) + 12, tables * 16)?;
@@ -344,9 +351,52 @@ fn file_face_names(path: &std::path::Path) -> Vec<(String, String)> {
                 font.extend_from_slice(&u32::to_be_bytes(v));
             }
             font.extend_from_slice(&table);
-            face_names(&skrifa::FontRef::new(&font).ok()?)
+            let (family, style) = face_names(&skrifa::FontRef::new(&font).ok()?)?;
+            Some((index, family, style))
         })
         .collect()
+}
+
+/// An installed font file holding a face of `family` in `style`, and that face's index in the
+/// file: the first match in [`system_font_dirs`] (searched recursively). Only files whose name
+/// contains one of `file_hints` (ASCII case-insensitive) are opened, and of those only the name
+/// tables are read. `None` when there is none, and always on wasm.
+pub fn find_system_face(family: &str, style: &str, file_hints: &[&str]) -> Option<(std::path::PathBuf, u32)> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (family, style, file_hints);
+        None
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let hints: Vec<String> = file_hints.iter().map(|h| h.to_ascii_lowercase()).collect();
+        let mut stack: Vec<std::path::PathBuf> = system_font_dirs().into_iter().rev().collect();
+        let mut visited = std::collections::HashSet::new();
+        while let Some(d) = stack.pop() {
+            if !visited.insert(std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone())) {
+                continue;
+            }
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            let mut entries: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).collect();
+            entries.sort();
+            let mut subdirs = Vec::new();
+            for p in entries {
+                if p.is_dir() {
+                    subdirs.push(p);
+                    continue;
+                }
+                let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                if !hints.iter().any(|h| name.contains(h.as_str())) {
+                    continue;
+                }
+                if let Some((index, ..)) = file_faces(&p).into_iter().find(|(_, f, s)| f.eq_ignore_ascii_case(family) && s.eq_ignore_ascii_case(style)) {
+                    return Some((p, index));
+                }
+            }
+            stack.extend(subdirs.into_iter().rev());
+        }
+        None
+    }
 }
 
 /// The platform's font folders (the system's and the user's), scanned by [`FontDb::global`].
