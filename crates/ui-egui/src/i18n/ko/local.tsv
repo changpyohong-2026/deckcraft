@@ -7,6 +7,8 @@
 
 # Overrides for presentation wording (upstream common.tsv: Shape = 모양)
 	Shape	도형
+	Shapes	도형
+	Shape Effects	도형 효과
 
 # Title bar, tabs, status bar
 	 — Edited	 — 편집됨
@@ -85,7 +87,6 @@
 	RRGGBB	RRGGBB
 	More Colors… #	다른 색… #
 	size (pt)	크기(pt)
-	+ New Comment	+ 새 댓글
 	+ Row	+ 행
 	+ Series	+ 계열
 	◀ Previous	◀ 이전
@@ -142,7 +143,7 @@
 	Start On Click	클릭할 때 시작
 	Start With Previous	이전 효과와 함께 시작
 	Start After Previous	이전 효과 다음에 시작
-	No comments on this slide.	이 슬라이드에 댓글이 없습니다.
+	No comments on this slide.	이 슬라이드에 주석이 없습니다.
 	Reopen	다시 열기
 	Resolve	해결
 	Pick a look for your slides. Ideas are generated on your device.	슬라이드 디자인을 고르세요. 아이디어는 이 기기에서 만들어집니다.
@@ -257,7 +258,7 @@
 	Chart Elements	차트 요소
 	Action Buttons	실행 단추
 	Poster Frame	포스터 프레임
-	Delete Comment	댓글 삭제
+	Delete Comment	주석 삭제
 	Resolve Thread	스레드 해결
 	Custom Slide Show	사용자 지정 슬라이드 쇼
 	Connect Shapes	도형 연결
