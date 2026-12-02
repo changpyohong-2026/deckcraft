@@ -49,3 +49,10 @@ families excluded by `crates/fonts/build.rs`:
 | BIZ UDPGothic, BIZ UDMincho, Shippori Mincho, Noto Sans Arabic | OFL-1.1 | Japanese and Arabic text |
 
 Web (wasm32) builds embed only Inter Regular/Bold and BIZ UDPGothic Regular.
+
+## Korean interface catalogs (Local)
+
+`crates/ui-egui/src/i18n/ko/common.tsv` and `deckcraft.tsv` are verbatim copies of
+[storytold/craft-i18n](https://github.com/storytold/craft-i18n) `locales/ko/common.tsv` and
+`locales/ko/deckcraft.tsv` at commit `967f9b2a791b11a0e8d1741c6205c484e8a61e20` (Apache-2.0 OR
+MIT). `ko/local.tsv` holds DeckCraft-local additions.

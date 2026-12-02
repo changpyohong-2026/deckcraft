@@ -6,11 +6,20 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+/// A user-visible English string in the interface language ([`i18n::t`]); a macro so it never
+/// clashes with the `t` (design tokens) locals used throughout the UI.
+macro_rules! tl {
+    ($s:expr) => {
+        $crate::i18n::t($s)
+    };
+}
+
 pub mod canvas;
 pub mod control;
 pub mod credits;
 pub mod dialogs;
 pub mod fillui;
+pub mod i18n;
 pub mod icons;
 pub mod media;
 pub mod menus;
@@ -98,6 +107,8 @@ pub struct UiState {
     /// Format Shape pane: tab (`fill`, `effects`, `size`, `picture`, `text`).
     pub format_tab: String,
     pub grayscale: bool,
+    /// Interface language: `auto` (the system locale), `en` or `ko` ([`i18n::Lang::from_pref`]).
+    pub interface_language: String,
 }
 
 impl Default for UiState {
@@ -123,6 +134,7 @@ impl Default for UiState {
             ui_scale: 1.0,
             format_tab: "fill".into(),
             grayscale: false,
+            interface_language: "auto".into(),
         }
     }
 }
@@ -738,6 +750,7 @@ impl SlideApp {
 
     /// Lay out the whole window.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        i18n::set_current(i18n::Lang::from_pref(&self.ui.interface_language));
         let ctx = ui.ctx().clone();
         if !self.fonts_ready {
             ctx.request_repaint();

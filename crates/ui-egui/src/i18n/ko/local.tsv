@@ -1,0 +1,325 @@
+# 한국어 (ko) — DeckCraft-local additions (branch local/korean, 2026-12-02), looked up before the
+# upstream craft-i18n catalogs (deckcraft.tsv, common.tsv). Same format as those files:
+#   context <TAB> English source text <TAB> translation      (escapes \n \t \; {name} kept as is)
+# Clean room: written from the plain meaning of DeckCraft's English labels in the vocabulary the
+# upstream ko catalogs already use (슬라이드, 도형, 서식, 전환, 애니메이션, 레이아웃 …); no other
+# product's localisation, string table or translated UI was consulted or copied.
+
+# Overrides for presentation wording (upstream common.tsv: Shape = 모양)
+	Shape	도형
+
+# Title bar, tabs, status bar
+	 — Edited	 — 편집됨
+	Save (⌘S)	저장 (⌘S)
+	Undo (⌘Z)	실행 취소 (⌘Z)
+	Redo (⌘Y)	다시 실행 (⌘Y)
+	Play from Start (F5)	처음부터 재생 (F5)
+	Slide {n} of {total}	슬라이드 {n}/{total}
+	English (United States)	영어(미국)
+	English (United Kingdom)	영어(영국)
+	Click to add first slide	클릭하여 첫 슬라이드 추가
+	{cols}x{rows} Table	{cols}x{rows} 표
+
+# Dialogs
+	Slides from Outline	개요에서 슬라이드 만들기
+	Rename Section	섹션 이름 바꾸기
+	Rename Layout	레이아웃 이름 바꾸기
+	Number of columns:	열 개수:
+	Number of rows:	행 개수:
+	Width (in):	너비(in):
+	Height (in):	높이(in):
+	Maximize content (else ensure fit)	내용 최대화 (아니면 맞춤 보장)
+	Date and time	날짜 및 시간
+	Fixed date (empty = update automatically):	고정 날짜 (비우면 자동 업데이트):
+	Slide number	슬라이드 번호
+	Footer	바닥글
+	Footer text:	바닥글 텍스트:
+	Don't show on title slide	제목 슬라이드에는 표시 안 함
+	Web Page or File	웹 페이지 또는 파일
+	This Document	현재 문서
+	Email Address	전자 메일 주소
+	Email address:	전자 메일 주소:
+	Address:	주소:
+	ScreenTip:	화면 설명:
+	Presented by a speaker (full screen)	발표자가 진행 (전체 화면)
+	Browsed by an individual (window)	개인이 탐색 (창)
+	Browsed at a kiosk (full screen)	키오스크에서 탐색 (전체 화면)
+	Loop continuously until 'Esc'	'Esc'를 누를 때까지 계속 반복
+	Show without narration	내레이션 없이 보기
+	Show without animation	애니메이션 없이 보기
+	Use timings, if present	설정된 시간 사용
+	Do you want to save the changes you made to {what}?	{what}의 변경 내용을 저장하시겠습니까?
+	Start a conversation	대화 시작
+	Post	게시
+	Mark as decorative	장식용으로 표시
+	Before text (in):	텍스트 앞(in):
+	Special — hanging (in):	특수 — 내어쓰기(in):
+	Spacing before (pt):	단락 앞 간격(pt):
+	Spacing after (pt):	단락 뒤 간격(pt):
+	Line spacing (lines):	줄 간격(줄):
+	PDF document (.pdf)	PDF 문서 (.pdf)
+	PNG images (current slide)	PNG 이미지 (현재 슬라이드)
+	PNG images (all slides)	PNG 이미지 (모든 슬라이드)
+	JPEG image (current slide)	JPEG 이미지 (현재 슬라이드)
+	PowerPoint Presentation (.pptx)	PowerPoint 프레젠테이션 (.pptx)
+	Outline (.txt)	개요 (.txt)
+	Presentation	프레젠테이션
+	Currency	통화
+	Math	수학
+	Greek	그리스 문자
+	Mark selected text as:	선택한 텍스트의 언어:
+	New show name:	새 쇼 이름:
+	Custom Show 1	사용자 지정 쇼 1
+	Slides (e.g. 1,3,5):	슬라이드 (예: 1,3,5):
+	Start time (s):	시작 시간(초):
+	End trim (s):	끝 자르기(초):
+	Fade in (s):	페이드 인(초):
+	Fade out (s):	페이드 아웃(초):
+	Basic List	기본 목록형
+	Basic Process	기본 프로세스형
+	Basic Cycle	기본 주기형
+	Hierarchy	계층 구조형
+	Matrix	행렬형
+	New presentation	새 프레젠테이션
+	Open the sample deck	샘플 프레젠테이션 열기
+	RRGGBB	RRGGBB
+	More Colors… #	다른 색… #
+	size (pt)	크기(pt)
+	+ New Comment	+ 새 댓글
+	+ Row	+ 행
+	+ Series	+ 계열
+	◀ Previous	◀ 이전
+	▶ Play All	▶ 모두 재생
+
+# Transitions / effect options
+	From center	가운데에서
+	From top left	왼쪽 위에서
+	From top right	오른쪽 위에서
+	From bottom left	왼쪽 아래에서
+	From bottom right	오른쪽 아래에서
+	From Left	왼쪽에서
+	From Right	오른쪽에서
+	From Top	위에서
+	From Bottom	아래에서
+	In	안쪽으로
+	Out	바깥쪽으로
+
+# UI commands (palette, tooltips)
+	Zoom…	확대/축소…
+	Collapse the Ribbon	리본 축소
+	Picture from File…	파일에서 그림…
+	Audio from File…	파일에서 오디오…
+	Video from File…	파일에서 비디오…
+	New Presentation	새 프레젠테이션
+	Slide Number	슬라이드 번호
+	Table…	표…
+	Set Up Show…	쇼 설정…
+	Header and Footer…	머리글/바닥글…
+	Chart…	차트…
+	Date & Time	날짜 및 시간
+	Set Up Slide Show…	슬라이드 쇼 설정…
+
+# Format pane
+	Fill & Line	채우기 및 선
+	Size & Properties	크기 및 속성
+	Text Options	텍스트 옵션
+	Outer	바깥쪽
+	Inner	안쪽
+	Half	절반
+	Do not Autofit	자동 맞춤 안 함
+	Shrink text on overflow	넘칠 때 텍스트 크기 조정
+	Resize shape to fit text	텍스트에 맞게 도형 크기 조정
+	No fill	채우기 없음
+	Solid fill	단색 채우기
+	Gradient fill	그라데이션 채우기
+	Pattern fill	패턴 채우기
+	Picture or texture fill	그림 또는 질감 채우기
+	No line	선 없음
+	Solid line	실선
+	No Outline	윤곽선 없음
+	Follow the layout	레이아웃 따르기
+	Foreground	전경
+	Start On Click	클릭할 때 시작
+	Start With Previous	이전 효과와 함께 시작
+	Start After Previous	이전 효과 다음에 시작
+	No comments on this slide.	이 슬라이드에 댓글이 없습니다.
+	Reopen	다시 열기
+	Resolve	해결
+	Pick a look for your slides. Ideas are generated on your device.	슬라이드 디자인을 고르세요. 아이디어는 이 기기에서 만들어집니다.
+
+# Ribbon: lines, shapes, effects
+	Dashes	대시
+	Solid	실선
+	Round Dot	둥근 점선
+	Square Dot	사각 점선
+	Dash Dot	대시 점선
+	Long Dash	긴 대시
+	Long Dash Dot	긴 대시 점선
+	Arrow at end	끝에 화살표
+	Arrow at start	시작에 화살표
+	Arrows at both ends	양쪽 끝에 화살표
+	Stealth end	끝에 날카로운 화살표
+	Oval ends	양쪽 끝에 타원
+	No Shadow	그림자 없음
+	No Reflection	반사 없음
+	No Soft Edges	부드러운 가장자리 없음
+	Bevel	입체 효과
+	Lightning	번개
+	Sun	해
+	Moon	달
+	Cloud	구름
+	Smile	웃는 얼굴
+	Not allowed	금지
+	Plus	더하기
+	Equals	같음
+	Chevron	갈매기형
+	Return	되돌아가기
+	Decision	판단
+	Database	데이터베이스
+	Speech	말풍선
+	Thought	생각 풍선
+	Pin	핀
+	Ring	고리
+	Burst	폭발
+	Banner	배너
+	Ink to Shape (coming soon)	잉크를 도형으로 (예정)
+	Thesaurus (coming soon)	동의어 사전 (예정)
+	Handout Master (coming soon)	유인물 마스터 (예정)
+	Notes Master (coming soon)	슬라이드 노트 마스터 (예정)
+	Remove Background (coming soon)	배경 제거 (예정)
+	From\nCurrent Slide	현재 슬라이드\n부터
+	Learn\nMore	자세히\n알아보기
+	Edit\nShape	도형\n편집
+	Shape\nStyles	도형\n스타일
+	Text Outline	텍스트 윤곽선
+	Text Effects	텍스트 효과
+	Format\nPane	서식\n창
+	Corrections	보정
+	Change Picture	그림 바꾸기
+	Picture\nStyles	그림\n스타일
+	Simple Frame, White	단순한 흰색 액자
+	Drop Shadow Rectangle	그림자 있는 사각형
+	Rounded Diagonal Corner	대각선 방향 모서리 둥근 사각형
+	Soft Edge Rectangle	부드러운 가장자리 사각형
+	Reflected Rounded Rectangle	반사된 둥근 사각형
+	Crop 10% each side	각 변 10% 자르기
+	Crop 20% each side	각 변 20% 자르기
+	Reset Crop	자르기 원래대로
+	Shading	음영
+	Delete Columns	열 삭제
+	Delete Rows	행 삭제
+	Delete Table	표 삭제
+	Insert\nAbove	위에\n삽입
+	Insert\nBelow	아래에\n삽입
+	Insert\nLeft	왼쪽에\n삽입
+	Insert\nRight	오른쪽에\n삽입
+	Split\nCells	셀\n분할
+	Distribute Rows	행 높이를 같게
+	Distribute Columns	열 너비를 같게
+	Change\nChart Type	차트 종류\n변경
+	Edit\nData	데이터\n편집
+	Trim	자르기
+	Volume	볼륨
+	Mute	음소거
+	Insert\nLayout	레이아웃\n삽입
+	Insert\nPlaceholder	개체 틀\n삽입
+	Content	콘텐츠
+	Media	미디어
+	Themes	테마
+	Close\nMaster View	마스터 보기\n닫기
+
+# Slide show
+	End of slide show, click to exit.	슬라이드 쇼가 끝났습니다. 클릭하면 끝냅니다.
+	Slide timings recorded.	슬라이드 시간을 기록했습니다.
+	Presenter View — DeckCraft	발표자 보기 — DeckCraft
+	Next ▶	다음 ▶
+	End of slide show	슬라이드 쇼 끝
+
+# Engine command labels (command palette, tooltips)
+	Show Slide	슬라이드 표시
+	Animation Styles	애니메이션 스타일
+	Remove Animation	애니메이션 제거
+	Reorder Animation	애니메이션 순서 바꾸기
+	Timing	타이밍
+	Remove All Animations	모든 애니메이션 제거
+	Reorder Objects	개체 순서 바꾸기
+	Nudge	조금씩 이동
+	Hide Background Graphics	배경 그래픽 숨기기
+	Insert Layout	레이아웃 삽입
+	Delete Layout	레이아웃 삭제
+	Insert Placeholder	개체 틀 삽입
+	Text Shadow	텍스트 그림자
+	Autofit	자동 맞춤
+	Wrap Text in Shape	도형 안에서 텍스트 줄 바꿈
+	Text Box Margins	텍스트 상자 여백
+	Change Chart Type	차트 종류 변경
+	Edit Data	데이터 편집
+	Chart Elements	차트 요소
+	Action Buttons	실행 단추
+	Poster Frame	포스터 프레임
+	Delete Comment	댓글 삭제
+	Resolve Thread	스레드 해결
+	Custom Slide Show	사용자 지정 슬라이드 쇼
+	Connect Shapes	도형 연결
+	Freeform	자유형
+	Position and Size	위치 및 크기
+	Adjust Shape	도형 조정
+	Show/Hide	표시/숨기기
+	Move Slide	슬라이드 이동
+	Rename Slide	슬라이드 이름 바꾸기
+	Move Section	섹션 이동
+	Insert Above	위에 삽입
+	Insert Below	아래에 삽입
+	Insert Left	왼쪽에 삽입
+	Insert Right	오른쪽에 삽입
+	Split Cells	셀 분할
+	Table Styles	표 스타일
+	Table Style Options	표 스타일 옵션
+	Type Text	텍스트 입력
+	Delete Text	텍스트 삭제
+	Set Text	텍스트 설정
+	Transition	전환
+	Apply To All	모두 적용
+
+# Preferences
+	Interface language:	인터페이스 언어:
+	System default ({name})	시스템 기본값 ({name})
+
+# Engine command labels (agent / palette commands)
+	Open Data	데이터 열기
+	Save to Data	데이터로 저장
+	Render Slide	슬라이드 렌더링
+	Save AutoRecover Information	자동 복구 정보 저장
+	Recovered Presentations	복구된 프레젠테이션
+	Open Recovered Presentations	복구된 프레젠테이션 열기
+	Discard Recovered Presentations	복구된 프레젠테이션 버리기
+	Next Window	다음 창
+	Go to Slide	슬라이드로 이동
+	Next Slide	다음 슬라이드
+	Previous Slide	이전 슬라이드
+	First Slide	첫 슬라이드
+	Last Slide	마지막 슬라이드
+	Select Slides	슬라이드 선택
+	Shape Gallery	도형 갤러리
+	Connection Sites	연결 지점
+	Stop Editing Text	텍스트 편집 끝내기
+	Move Insertion Point	삽입 지점 이동
+	Select Text	텍스트 선택
+	Select All Text	모든 텍스트 선택
+	Select Word	단어 선택
+	Select Paragraph	단락 선택
+	Get Text	텍스트 가져오기
+	Formatting State	서식 상태
+	Theme Gallery	테마 갤러리
+	Close Master View	마스터 보기 닫기
+	Transition Gallery	전환 갤러리
+	Animation Gallery	애니메이션 갤러리
+	Animations on Slide	슬라이드의 애니메이션
+	Select Cells	셀 선택
+	Inspect Presentation	프레젠테이션 검사
+	Inspect Slide	슬라이드 검사
+	Inspect Shape	도형 검사
+	List Commands	명령 목록
+	Play/Pause	재생/일시 중지
+	Seek	탐색
+	Media Info	미디어 정보

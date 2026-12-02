@@ -635,13 +635,13 @@ fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, no
                     ui.add_space(20.0);
                     ui.label(egui::RichText::new(format!("Slide {} of {}", cur + 1, doc.slides.len())).size(16.0).color(Color32::from_gray(200)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("End Show").clicked() {
+                        if ui.button(tl!("End Show")).clicked() {
                             *keep = false;
                         }
-                        if ui.button("Next ▶").clicked() {
+                        if ui.button(tl!("Next ▶")).clicked() {
                             actions.push(show.state.next(doc));
                         }
-                        if ui.button("◀ Previous").clicked() {
+                        if ui.button(tl!("◀ Previous")).clicked() {
                             actions.push(show.state.prev(doc));
                         }
                     });
