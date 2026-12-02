@@ -9,14 +9,14 @@ use crate::{Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("arrange.bringToFront", "Bring to Front", ["Arrange"], Some("Cmd+Shift+]"), "{ids?}", has_selection, |s, p| order(s, p, 2)),
-        cmd!("arrange.bringForward", "Bring Forward", ["Arrange"], Some("Cmd+]"), "{ids?}", has_selection, |s, p| order(s, p, 1)),
-        cmd!("arrange.sendBackward", "Send Backward", ["Arrange"], Some("Cmd+["), "{ids?}", has_selection, |s, p| order(s, p, -1)),
-        cmd!("arrange.sendToBack", "Send to Back", ["Arrange"], Some("Cmd+Shift+["), "{ids?}", has_selection, |s, p| order(s, p, -2)),
+        cmd!("arrange.bringToFront", "Bring to Front", ["Arrange"], None, "{ids?}", has_selection, |s, p| order(s, p, 2)),
+        cmd!("arrange.bringForward", "Bring Forward", ["Arrange"], Some("Cmd+Shift+]"), "{ids?}", has_selection, |s, p| order(s, p, 1)),
+        cmd!("arrange.sendBackward", "Send Backward", ["Arrange"], Some("Cmd+Shift+["), "{ids?}", has_selection, |s, p| order(s, p, -1)),
+        cmd!("arrange.sendToBack", "Send to Back", ["Arrange"], None, "{ids?}", has_selection, |s, p| order(s, p, -2)),
         cmd!("arrange.reorder", "Reorder Objects", ["Arrange"], None, "{id, index: position in the stack (0 = back)}", has_slide, reorder),
-        cmd!("arrange.group", "Group", ["Arrange"], Some("Cmd+Alt+G"), "{ids?}", has_two, group),
-        cmd!("arrange.ungroup", "Ungroup", ["Arrange"], Some("Cmd+Alt+Shift+G"), "{ids?}", has_selection, ungroup),
-        cmd!("arrange.regroup", "Regroup", ["Arrange"], Some("Cmd+Alt+J"), "{}", has_doc, regroup),
+        cmd!("arrange.group", "Group", ["Arrange"], Some("Cmd+G"), "{ids?}", has_two, group),
+        cmd!("arrange.ungroup", "Ungroup", ["Arrange"], Some("Cmd+Shift+G"), "{ids?}", has_selection, ungroup),
+        cmd!("arrange.regroup", "Regroup", ["Arrange"], Some("Cmd+Shift+J"), "{}", has_doc, regroup),
         cmd!(
             "arrange.align",
             "Align",

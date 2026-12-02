@@ -96,6 +96,9 @@ enum Drag {
         moved: bool,
         duplicate: bool,
         enter_text: Option<(ShapeId, Point)>,
+        /// Ctrl+click on a selected shape: deselect it on release unless the press became a
+        /// (Ctrl = duplicate) drag.
+        toggle_off: Option<ShapeId>,
     },
     Resize {
         id: ShapeId,
@@ -406,7 +409,11 @@ impl Session {
             Some(Hit::Shape { id, text }) => {
                 let selected = st.selection.shapes.contains(&id);
                 let toggle = mods.shift || mods.cmd;
-                let ids: Vec<ShapeId> = if toggle {
+                // Ctrl on a selected shape keeps the selection so Ctrl+drag can copy it.
+                let toggle_off = (mods.cmd && !mods.shift && selected).then_some(id);
+                let ids: Vec<ShapeId> = if toggle_off.is_some() {
+                    st.selection.shapes.clone()
+                } else if toggle {
                     let mut v = st.selection.shapes.clone();
                     if selected {
                         v.retain(|x| *x != id);
@@ -429,7 +436,8 @@ impl Session {
                     sel.text = None;
                     sel.cells = None;
                 })?;
-                self.tool.drag = Some(Drag::Move { ids, start: p, origs, moved: false, duplicate: mods.alt, enter_text });
+                // Ctrl+drag drags a copy (PowerPoint); Alt+drag no longer does (Alt = no snapping).
+                self.tool.drag = Some(Drag::Move { ids, start: p, origs, moved: false, duplicate: mods.cmd, enter_text, toggle_off });
                 // Format Painter applies on click.
                 if self.painter.is_some() && !toggle {
                     let _ = self.execute("format.painterApply", &json!({"ids": [id]}));
@@ -454,7 +462,7 @@ impl Session {
     fn drag(&mut self, p: Point, mods: Mods, tol: f64) -> Result<Value> {
         let Some(drag) = self.tool.drag.clone() else { return Ok(Value::Null) };
         match drag {
-            Drag::Move { ids, start, origs, moved, duplicate, enter_text } => {
+            Drag::Move { ids, start, origs, moved, duplicate, enter_text, .. } => {
                 let mut d = p - start;
                 if !moved && d.hypot() < tol.max(1.0) {
                     return Ok(Value::Null);
@@ -462,7 +470,7 @@ impl Session {
                 if !moved {
                     self.begin(if duplicate { "Duplicate" } else { "Move" });
                     if duplicate {
-                        // Alt-drag: drag a copy, leave the original.
+                        // Ctrl-drag: drag a copy, leave the original.
                         self.execute_dup_in_place(&ids)?;
                     }
                 }
@@ -477,7 +485,7 @@ impl Session {
                 // Smart guides on the moved group's bounds.
                 let bounds = origs.iter().map(|(_, x)| x.bounds()).reduce(|a, b| a.union(b)).unwrap_or_default();
                 let moved_b = bounds + d;
-                let (snap, guides) = self.snap_rect(moved_b, &ids_now, tol * 1.5, !mods.cmd);
+                let (snap, guides) = self.snap_rect(moved_b, &ids_now, tol * 1.5, !mods.alt);
                 d += snap;
                 self.tool.guides = guides;
                 let origs2: Vec<(ShapeId, Xfrm)> =
@@ -502,8 +510,15 @@ impl Session {
                     }
                     Ok(())
                 })?;
-                self.tool.drag =
-                    Some(Drag::Move { ids: ids_now, start, origs: origs2, moved: true, duplicate: false, enter_text: enter_text.filter(|_| false) });
+                self.tool.drag = Some(Drag::Move {
+                    ids: ids_now,
+                    start,
+                    origs: origs2,
+                    moved: true,
+                    duplicate: false,
+                    enter_text: enter_text.filter(|_| false),
+                    toggle_off: None,
+                });
             }
             Drag::Resize { id, handle, orig, start } => {
                 let nx = resize_box(&orig, handle, p - start, mods.shift || self.is_picture(id), mods.alt);
@@ -660,6 +675,10 @@ impl Session {
                     self.execute("text.edit", &json!({"id": id, "at": [pos.0, pos.1]}))?;
                     out = json!({"editing": id});
                 }
+            }
+            Some(Drag::Move { moved: false, toggle_off: Some(id), .. }) => {
+                // Ctrl+click (no drag) on a selected shape removes it from the selection.
+                self.select(|_, sel| sel.shapes.retain(|x| *x != id))?;
             }
             Some(Drag::Marquee { start, add }) => {
                 let r = Rect::from_points(start, p);

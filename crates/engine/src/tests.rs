@@ -155,6 +155,35 @@ fn pointer_draw_move_resize() {
 }
 
 #[test]
+fn ctrl_drag_copies_and_ctrl_click_deselects() {
+    let mut s = session();
+    s.prefs.snap_to_grid = false;
+    s.prefs.smart_guides = false;
+    s.set_tool(ToolKind::Shape { preset: "rect".into() });
+    let ev = |kind, x, y, cmd| PointerEvent { kind, x, y, mods: Mods { cmd, ..Mods::default() }, tol: 3.0 };
+    s.pointer(ev(PointerKind::Down, 100.0, 100.0, false)).unwrap();
+    s.pointer(ev(PointerKind::Drag, 200.0, 180.0, false)).unwrap();
+    let id = s.pointer(ev(PointerKind::Up, 200.0, 180.0, false)).unwrap()["id"].as_u64().unwrap();
+    let count = |s: &Session| s.doc().unwrap().current_slide().unwrap().shapes.len();
+    let n = count(&s);
+    // The new shape is selected; Ctrl+drag it: a copy moves, the original stays.
+    s.pointer(ev(PointerKind::Down, 150.0, 140.0, true)).unwrap();
+    s.pointer(ev(PointerKind::Drag, 250.0, 140.0, true)).unwrap();
+    s.pointer(ev(PointerKind::Up, 250.0, 140.0, true)).unwrap();
+    assert_eq!(count(&s), n + 1, "Ctrl+drag added a copy");
+    assert_eq!(s.execute("shape.inspect", &json!({"id": id})).unwrap()["box"]["x"], 100.0, "the original did not move");
+    let copy = s.doc().unwrap().selection.shapes.clone();
+    assert_eq!(copy.len(), 1);
+    assert_ne!(u64::from(copy[0].0), id);
+    assert_eq!(s.execute("shape.inspect", &json!({"id": copy[0].0})).unwrap()["box"]["x"], 200.0);
+    // Ctrl+click without a drag on the selected copy deselects it and copies nothing.
+    s.pointer(ev(PointerKind::Down, 250.0, 140.0, true)).unwrap();
+    s.pointer(ev(PointerKind::Up, 250.0, 140.0, true)).unwrap();
+    assert!(s.doc().unwrap().selection.shapes.is_empty());
+    assert_eq!(count(&s), n + 1);
+}
+
+#[test]
 fn click_into_placeholder_starts_editing() {
     let mut s = session();
     let ev = |kind, x, y| PointerEvent { kind, x, y, mods: Mods::default(), tol: 3.0 };

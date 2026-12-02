@@ -32,16 +32,20 @@ impl Session {
         if self.tool.drawing_freeform() && matches!(k, "enter" | "return" | "escape") {
             return self.finish_freeform(false);
         }
-        if editing && !mods.cmd {
+        // Ctrl (PowerPoint on Windows/Linux) or Alt (macOS habit) moves and deletes by word or
+        // paragraph; other Ctrl keys stay shortcuts (Ctrl+Enter, Ctrl+Tab…).
+        let word_key = matches!(k, "left" | "right" | "up" | "down" | "backspace" | "delete");
+        if editing && (!mods.cmd || word_key) {
+            let word = mods.alt || mods.cmd;
             let r = match k {
-                "left" => Some(self.execute("text.move", &json!({"to": if mods.alt { "wordLeft" } else { "left" }, "extend": mods.shift}))),
-                "right" => Some(self.execute("text.move", &json!({"to": if mods.alt { "wordRight" } else { "right" }, "extend": mods.shift}))),
-                "up" => Some(self.execute("text.move", &json!({"to": if mods.alt { "paraStart" } else { "up" }, "extend": mods.shift}))),
-                "down" => Some(self.execute("text.move", &json!({"to": if mods.alt { "paraEnd" } else { "down" }, "extend": mods.shift}))),
+                "left" => Some(self.execute("text.move", &json!({"to": if word { "wordLeft" } else { "left" }, "extend": mods.shift}))),
+                "right" => Some(self.execute("text.move", &json!({"to": if word { "wordRight" } else { "right" }, "extend": mods.shift}))),
+                "up" => Some(self.execute("text.move", &json!({"to": if word { "paraStart" } else { "up" }, "extend": mods.shift}))),
+                "down" => Some(self.execute("text.move", &json!({"to": if word { "paraEnd" } else { "down" }, "extend": mods.shift}))),
                 "home" => Some(self.execute("text.move", &json!({"to": "lineStart", "extend": mods.shift}))),
                 "end" => Some(self.execute("text.move", &json!({"to": "lineEnd", "extend": mods.shift}))),
-                "backspace" => Some(self.execute("text.delete", &json!({"dir": if mods.alt { "wordBackward" } else { "backward" }}))),
-                "delete" => Some(self.execute("text.delete", &json!({"dir": if mods.alt { "wordForward" } else { "forward" }}))),
+                "backspace" => Some(self.execute("text.delete", &json!({"dir": if word { "wordBackward" } else { "backward" }}))),
+                "delete" => Some(self.execute("text.delete", &json!({"dir": if word { "wordForward" } else { "forward" }}))),
                 "enter" | "return" => Some(self.execute("text.insert", &json!({"text": if mods.shift { "\u{b}" } else { "\n" }}))),
                 "escape" | "esc" => Some(self.execute("text.exit", &json!({}))),
                 "tab" => {
@@ -202,6 +206,46 @@ mod tests {
         assert!(shortcut_matches("Cmd+Shift+]", "]", m(true, false, true)));
         assert!(shortcut_matches("Cmd+Shift+.", ".", m(true, false, true)));
         assert!(shortcut_matches("Delete", "Delete", m(false, false, false)));
+    }
+
+    #[test]
+    fn ctrl_arrows_move_and_select_by_word_while_editing() {
+        let mut s = Session::with_new();
+        let title = s.doc().unwrap().current_slide().unwrap().shapes[0].id.0;
+        s.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        s.type_text("one two three").unwrap();
+        let ctrl = Mods { cmd: true, ..Default::default() };
+        let ctrl_shift = Mods { cmd: true, shift: true, ..Default::default() };
+        s.key("Home", Mods::default()).unwrap();
+        s.key("Right", ctrl).unwrap();
+        s.key("Right", ctrl_shift).unwrap();
+        s.execute("edit.cut", &json!({})).unwrap();
+        let t = s.execute("text.get", &json!({"id": title})).unwrap();
+        let left = t["text"].as_str().unwrap().to_string();
+        assert!(left.starts_with("one") && !left.contains("two"), "Ctrl+→ then Ctrl+Shift+→ selected the second word: {left:?}");
+        // Ctrl+Backspace deletes a word.
+        s.key("End", Mods::default()).unwrap();
+        s.key("Backspace", ctrl).unwrap();
+        let t = s.execute("text.get", &json!({"id": title})).unwrap();
+        assert!(!t["text"].as_str().unwrap().contains("three"), "{t}");
+    }
+
+    #[test]
+    fn powerpoint_object_and_slide_shortcuts() {
+        let mut s = Session::with_new();
+        let ctrl = Mods { cmd: true, ..Default::default() };
+        let ctrl_shift = Mods { cmd: true, shift: true, ..Default::default() };
+        assert_eq!(s.key("m", ctrl).unwrap()["command"], "slide.new");
+        assert_eq!(s.key("d", ctrl_shift).unwrap()["command"], "slide.duplicate");
+        assert_eq!(s.doc().unwrap().doc.slides.len(), 3);
+        s.execute("shape.insert", &json!({"preset": "rect", "rect": [10, 10, 50, 50]})).unwrap();
+        s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 10, 50, 50]})).unwrap();
+        s.execute("edit.selectAll", &json!({})).unwrap();
+        assert_eq!(s.key("g", ctrl).unwrap()["command"], "arrange.group");
+        assert_eq!(s.key("g", ctrl_shift).unwrap()["command"], "arrange.ungroup");
+        assert_eq!(s.key("]", ctrl_shift).unwrap()["command"], "arrange.bringForward");
+        assert_eq!(s.key("[", ctrl_shift).unwrap()["command"], "arrange.sendBackward");
+        assert_eq!(s.key("d", ctrl).unwrap()["command"], "edit.duplicate");
     }
 
     #[test]
