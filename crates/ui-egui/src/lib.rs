@@ -169,6 +169,15 @@ pub struct Perf {
     pub fps: f64,
 }
 
+/// The active document, selection and history just before an IME composition was first typed.
+pub(crate) struct ImeBase {
+    uid: u64,
+    doc: std::sync::Arc<deckcraft_model::Presentation>,
+    selection: deckcraft_engine::Selection,
+    undo_len: usize,
+    redo: Vec<deckcraft_engine::HistoryEntry>,
+}
+
 pub struct SlideApp {
     pub session: Session,
     pub services: Services,
@@ -203,6 +212,9 @@ pub struct SlideApp {
     /// Quit was confirmed (changes saved or discarded): let the window close.
     pub quit_confirmed: bool,
     pub(crate) notes_buf: (u64, usize, String),
+    /// IME composition in progress: the document before it began. The composition is typed into
+    /// the text box right away (like a terminal) and replaced on every update and on commit.
+    pub(crate) ime_base: Option<ImeBase>,
     /// Thumbnail pane drag (slide index, current drop index).
     pub(crate) thumb_drag: Option<(usize, usize)>,
 }
@@ -238,6 +250,7 @@ impl SlideApp {
             last_recovery: 0.0,
             quit_confirmed: false,
             notes_buf: (0, usize::MAX, String::new()),
+            ime_base: None,
             thumb_drag: None,
         }
     }
@@ -606,19 +619,77 @@ impl SlideApp {
         raw.events.extend(self.synthetic.drain(..n));
     }
 
+    /// Put the active document back as it was before the IME composition (if one is in progress).
+    fn ime_restore(&mut self) {
+        let Some(b) = &self.ime_base else { return };
+        if let Some(st) = self.session.active_mut()
+            && st.uid == b.uid
+        {
+            st.doc = b.doc.clone();
+            st.selection = b.selection.clone();
+            st.history.undo.truncate(b.undo_len);
+            st.history.redo = b.redo.clone();
+            st.revision += 1;
+        } else {
+            self.ime_base = None;
+        }
+    }
+
+    /// Type IME text where slide text can be typed; `composing` remembers the document first.
+    fn ime_type(&mut self, text: &str, composing: bool) {
+        let Some(st) = self.session.active() else { return };
+        if st.selection.text.is_none() && st.selection.shapes.len() != 1 {
+            self.ime_base = None;
+            return;
+        }
+        if composing && self.ime_base.is_none() {
+            self.ime_base = Some(ImeBase {
+                uid: st.uid,
+                doc: st.doc.clone(),
+                selection: st.selection.clone(),
+                undo_len: st.history.undo.len(),
+                redo: st.history.redo.clone(),
+            });
+        }
+        if let Err(e) = self.session.type_text(text) {
+            self.set_status(e.to_string());
+        }
+    }
+
     /// Keyboard and clipboard for the slide (when no text field has focus).
     fn keyboard(&mut self, ctx: &egui::Context) {
         if ctx.memory(|m| m.focused().is_some()) || self.dialog.as_ref().is_some_and(|d| d.modal()) || self.palette.is_some() {
             return;
         }
         let events = ctx.input(|i| i.events.clone());
+        let ime_log = std::env::var_os("DECKCRAFT_IME_LOG").is_some();
         for e in events {
+            if ime_log && matches!(e, egui::Event::Ime(_) | egui::Event::Text(_)) {
+                eprintln!("ime-log {e:?}");
+            }
             match e {
                 egui::Event::Text(t) => {
                     if self.session.active().is_some_and(|d| d.selection.text.is_some() || d.selection.shapes.len() == 1)
                         && let Err(e) = self.session.type_text(&t)
                     {
                         self.set_status(e.to_string());
+                    }
+                }
+                // Input methods (Hangul, Kana, Pinyin…): the composition is typed into the text box at
+                // once; each update and the commit first put the document back as it was before it.
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                    self.ime_restore();
+                    if text.is_empty() {
+                        self.ime_base = None;
+                    } else {
+                        self.ime_type(&text, true);
+                    }
+                }
+                egui::Event::Ime(egui::ImeEvent::Commit(t)) => {
+                    self.ime_restore();
+                    self.ime_base = None;
+                    if !t.is_empty() {
+                        self.ime_type(&t, false);
                     }
                 }
                 egui::Event::Copy => {
@@ -900,6 +971,79 @@ mod tests {
         let bytes = deckcraft_engine::cmd::file::save_bytes(&app.session.active().unwrap().doc, "pptx").unwrap();
         std::fs::write(&path, bytes).unwrap();
         path.to_string_lossy().to_string()
+    }
+
+    /// One frame of the whole window with `events`; returns what the frame asked of the platform.
+    fn ime_frame(app: &mut SlideApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let raw = egui::RawInput {
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+            ..Default::default()
+        };
+        ctx.run_ui(raw, |ui| app.ui(ui))
+    }
+
+    #[test]
+    fn ime_is_requested_only_while_slide_text_can_be_typed_and_commits_are_typed() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut app = SlideApp::new(Session::with_new(), Services::default());
+        app.fonts_ready = true;
+        let ime = |o: &egui::FullOutput| o.platform_output.ime;
+        assert!(ime(&ime_frame(&mut app, &ctx, vec![])).is_none(), "nothing selected: no IME");
+
+        let title = app.session.doc().unwrap().current_slide().unwrap().shapes[0].id.0;
+        app.session.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        let out = ime_frame(&mut app, &ctx, vec![]);
+        let req = ime(&out).expect("one shape selected: IME requested");
+        assert!(req.cursor_rect.height() >= 8.0 && req.rect.width() > 0.0, "{req:?}");
+
+        let text = |app: &mut SlideApp| app.session.execute("text.get", &json!({"id": title})).unwrap()["text"].as_str().unwrap().to_string();
+        let pre = |t: &str| egui::Event::Ime(egui::ImeEvent::Preedit { text: t.into(), active_range_chars: None });
+        let commit = |t: &str| egui::Event::Ime(egui::ImeEvent::Commit(t.into()));
+
+        // The composition is in the text box at once and replaced on every update.
+        ime_frame(&mut app, &ctx, vec![pre("ㅎ")]);
+        assert_eq!(text(&mut app), "ㅎ");
+        ime_frame(&mut app, &ctx, vec![pre("하")]);
+        assert_eq!(text(&mut app), "하");
+        ime_frame(&mut app, &ctx, vec![pre("한")]);
+        assert_eq!(text(&mut app), "한");
+        // Hangul: the next syllable starts with a commit of the previous one and a new composition.
+        ime_frame(&mut app, &ctx, vec![commit("한"), pre("ㄱ")]);
+        assert_eq!(text(&mut app), "한ㄱ");
+        ime_frame(&mut app, &ctx, vec![pre("글")]);
+        assert_eq!(text(&mut app), "한글");
+        let out = ime_frame(&mut app, &ctx, vec![commit("글"), egui::Event::Text(" ok".into())]);
+        assert_eq!(text(&mut app), "한글 ok");
+        assert!(app.ime_base.is_none());
+        assert!(ime(&out).is_some(), "editing: IME stays requested");
+
+        // Undo history holds only what was committed: the same as typing the syllables directly.
+        let mut plain = Session::with_new();
+        plain.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        for t in ["한", "글", " ok"] {
+            plain.type_text(t).unwrap();
+        }
+        let labels = |s: &Session| s.active().unwrap().history.undo.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
+        assert_eq!(labels(&app.session), labels(&plain));
+
+        // A composition that is cancelled (empty preedit) leaves the text and history as they were.
+        let before = labels(&app.session);
+        ime_frame(&mut app, &ctx, vec![pre("ㅋ")]);
+        assert_eq!(text(&mut app), "한글 okㅋ");
+        ime_frame(&mut app, &ctx, vec![pre("")]);
+        assert_eq!(text(&mut app), "한글 ok");
+        assert_eq!(labels(&app.session), before);
+        assert!(app.session.active().unwrap().history.redo.is_empty());
+
+        // Leaving text editing and the selection releases the IME.
+        app.session.execute("edit.select", &json!({"ids": []})).unwrap();
+        assert!(ime(&ime_frame(&mut app, &ctx, vec![])).is_none());
+        // An empty commit (IME dismissed) types nothing.
+        ime_frame(&mut app, &ctx, vec![egui::Event::Ime(egui::ImeEvent::Commit(String::new()))]);
+        assert_eq!(text(&mut app), "한글 ok");
     }
 
     #[test]

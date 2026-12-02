@@ -145,6 +145,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     pointer(app, ui, &resp, xf);
     overlays(app, ui, &painter, xf, &t);
+    ime(app, ui, &painter, xf);
     media_bar(app, ui, xf);
     context_menu(app, &resp);
 }
@@ -319,6 +320,62 @@ fn poly(p: &egui::Painter, pts: [Pos2; 4], stroke: Stroke) {
     for i in 0..4 {
         p.line_segment([pts[i], pts[(i + 1) % 4]], stroke);
     }
+}
+
+/// Ask the platform for an input method while slide text can be typed (editing, or one shape
+/// selected, like [`egui::Event::Text`] handling), placed at the caret.
+fn ime(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf: Xf) {
+    let ctx = ui.ctx();
+    let blocked = ctx.memory(|m| m.focused().is_some()) || app.dialog.as_ref().is_some_and(|d| d.modal()) || app.palette.is_some();
+    let Some((_area, top, bot)) = (!blocked).then(|| ime_anchor(app, xf, painter.clip_rect())).flatten() else {
+        // Typing moved elsewhere mid-composition: keep what is in the text box as typed.
+        app.ime_base = None;
+        return;
+    };
+    let h = (bot.y - top.y).abs().max(8.0);
+    let cursor_rect = Rect::from_min_size(pos2(top.x.min(bot.x), top.y.min(bot.y)), vec2(1.0, h));
+    ctx.output_mut(|o| {
+        // egui-winit places the platform's IME window at `rect` (`set_ime_cursor_area`), so it is the caret:
+        // an IME that draws the composition itself (XIM over-the-spot) then draws it where it is typed.
+        o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect: cursor_rect, cursor_rect, should_interrupt_composition: false });
+    });
+}
+
+/// Where the input method goes: the text area and the caret (top, bottom) on screen, or the
+/// selected shape's box when the caret can't be laid out. `None` when slide text can't be typed.
+fn ime_anchor(app: &SlideApp, xf: Xf, fallback: Rect) -> Option<(Rect, Pos2, Pos2)> {
+    let st = app.session.active()?;
+    if st.selection.text.is_none() && st.selection.shapes.len() != 1 {
+        return None;
+    }
+    let shape_id = st.selection.text.as_ref().map(|ts| ts.shape).or_else(|| st.selection.shapes.first().copied());
+    let area = shape_id
+        .and_then(|id| st.shape(id))
+        .map(|sh| {
+            let x = deckcraft_engine::cmd::xfrm_of(&st.doc, &st.selection, sh);
+            let a = x.affine();
+            let pts = [Point::new(0.0, 0.0), Point::new(x.w, 0.0), Point::new(x.w, x.h), Point::new(0.0, x.h)].map(|q| xf.to_screen(a * q));
+            Rect::from_points(&pts)
+        })
+        .unwrap_or(fallback);
+    if let Some(ts) = &st.selection.text
+        && !ts.notes
+        && ts.cell.is_none()
+        && let Some(sh) = st.shape(ts.shape)
+        && let Some(l) = deckcraft_engine::cmd::text::layout_for(st, ts)
+        && let Some((cx, top, bot)) = l.caret(deckcraft_text::Pos { para: ts.caret.0, ch: ts.caret.1 })
+    {
+        let x = deckcraft_engine::cmd::xfrm_of(&st.doc, &st.selection, sh);
+        let rot = if l.rotation != 0.0 {
+            let c = l.inner.center().to_vec2();
+            deckcraft_geom::Affine::translate(c) * deckcraft_geom::Affine::rotate(l.rotation.to_radians()) * deckcraft_geom::Affine::translate(-c)
+        } else {
+            deckcraft_geom::Affine::IDENTITY
+        };
+        let m = x.affine() * rot;
+        return Some((area, xf.to_screen(m * Point::new(cx, top)), xf.to_screen(m * Point::new(cx, bot))));
+    }
+    Some((area, area.left_top(), area.left_top() + vec2(0.0, 16.0)))
 }
 
 fn overlays(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf: Xf, t: &Tokens) {
