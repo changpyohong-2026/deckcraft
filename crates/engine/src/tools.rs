@@ -409,8 +409,9 @@ impl Session {
             Some(Hit::Shape { id, text }) => {
                 let selected = st.selection.shapes.contains(&id);
                 let toggle = mods.shift || mods.cmd;
-                // Ctrl on a selected shape keeps the selection so Ctrl+drag can copy it.
-                let toggle_off = (mods.cmd && !mods.shift && selected).then_some(id);
+                // Ctrl/Shift on a selected shape keeps the selection until release, so Ctrl+drag
+                // (and Ctrl+Shift+drag, locked to an axis) can copy it; a plain click deselects it.
+                let toggle_off = (toggle && selected).then_some(id);
                 let ids: Vec<ShapeId> = if toggle_off.is_some() {
                     st.selection.shapes.clone()
                 } else if toggle {

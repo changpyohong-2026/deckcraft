@@ -722,6 +722,8 @@ impl SlideApp {
                 }
                 // egui turns Ctrl+Shift+C/V/X into Copy/Paste/Cut: with Shift they are Copy
                 // Formatting (Format Painter), Paste Formatting and Strikethrough.
+                // Nor do clipboard shortcuts while an input method is composing.
+                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) if self.ime_base.is_some() => {}
                 egui::Event::Copy if shift => self.run_key_command("format.painter"),
                 egui::Event::Cut if shift => self.run_key_command("format.strikethrough"),
                 egui::Event::Paste(_) if shift && self.session.painter.is_some() => self.run_key_command("format.painterApply"),
@@ -1186,6 +1188,20 @@ mod tests {
         assert_eq!(show.menu_at, Some(at), "the show menu opened at the pointer");
         ime_frame(&mut app, &ctx, vec![]);
         assert!(app.show.as_ref().unwrap().menu_at.is_some(), "the menu stays open");
+        // A left click away from the menu closes it and does not advance.
+        let away = egui::pos2(100.0, 100.0);
+        let left =
+            |pressed| egui::Event::PointerButton { pos: away, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        ime_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(away), left(true)]);
+        ime_frame(&mut app, &ctx, vec![left(false)]);
+        ime_frame(&mut app, &ctx, vec![]);
+        let show = app.show.as_ref().unwrap();
+        assert_eq!(show.state.slide, 1, "the click that closed the menu did not advance");
+        assert!(show.menu_at.is_none(), "click away closed the menu");
+        // Reopen it for the Esc checks below.
+        ime_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at), button(true)]);
+        ime_frame(&mut app, &ctx, vec![button(false)]);
+        assert!(app.show.as_ref().unwrap().menu_at.is_some());
         // Esc closes the menu first; the show goes on. A second Esc ends it.
         ime_frame(&mut app, &ctx, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
         let show = app.show.as_ref().expect("Esc with the menu open does not end the show");
@@ -1249,11 +1265,19 @@ mod tests {
         let (mut app, ctx, title) = editor_app();
         let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         app.session.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        app.session.type_text("Hello").unwrap();
+        app.session.execute("text.selectAll", &json!({})).unwrap();
+        let size = |app: &mut SlideApp| app.session.execute("format.state", &json!({})).unwrap()["size"].as_f64().unwrap_or(0.0);
+        let before = size(&mut app);
         // Ctrl+Shift+> : no egui key for '>', so it arrives as Period with Shift.
         app_frame(&mut app, &ctx, vec![key(egui::Key::Period, cs)], cs);
         assert_eq!(last_undo(&app), "Increase Font Size");
+        let grown = size(&mut app);
+        assert!(grown > before, "Ctrl+Shift+> grows the selected text ({before} → {grown})");
         app_frame(&mut app, &ctx, vec![key(egui::Key::Comma, cs)], cs);
         assert_eq!(last_undo(&app), "Decrease Font Size");
+        assert!(size(&mut app) < grown, "Ctrl+Shift+< shrinks it");
+        app.session.execute("text.exit", &json!({})).unwrap();
         // Ctrl+Shift+] arrives as '}' (CloseCurlyBracket).
         app.run("shape.insert", json!({"preset": "rect", "rect": [10, 10, 50, 50]})).unwrap();
         app_frame(&mut app, &ctx, vec![key(egui::Key::OpenCurlyBracket, cs)], cs);
@@ -1299,6 +1323,9 @@ mod tests {
         assert!(app.ime_base.is_some());
         app_frame(&mut app, &ctx, vec![key(egui::Key::B, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
         assert!(!bold(&mut app), "Ctrl+B ignored during composition");
+        let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        app_frame(&mut app, &ctx, vec![egui::Event::Copy], cs);
+        assert!(app.session.painter.is_none(), "Ctrl+Shift+C ignored during composition");
         app_frame(&mut app, &ctx, vec![key(egui::Key::M, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
         assert_eq!(app.session.doc().unwrap().doc.slides.len(), 1, "Ctrl+M ignored during composition");
         app_frame(&mut app, &ctx, vec![egui::Event::Ime(egui::ImeEvent::Commit("한".into()))], egui::Modifiers::NONE);

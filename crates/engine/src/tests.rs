@@ -176,9 +176,22 @@ fn ctrl_drag_copies_and_ctrl_click_deselects() {
     assert_eq!(copy.len(), 1);
     assert_ne!(u64::from(copy[0].0), id);
     assert_eq!(s.execute("shape.inspect", &json!({"id": copy[0].0})).unwrap()["box"]["x"], 200.0);
+    // Ctrl+Shift+drag copies along one axis.
+    let ev2 = |kind, x, y| PointerEvent { kind, x, y, mods: Mods { cmd: true, shift: true, ..Mods::default() }, tol: 3.0 };
+    s.pointer(ev2(PointerKind::Down, 250.0, 140.0)).unwrap();
+    s.pointer(ev2(PointerKind::Drag, 350.0, 150.0)).unwrap();
+    s.pointer(ev2(PointerKind::Up, 350.0, 150.0)).unwrap();
+    assert_eq!(count(&s), n + 2, "Ctrl+Shift+drag added a second copy");
+    let copy2 = s.doc().unwrap().selection.shapes.clone();
+    assert_eq!(copy2.len(), 1);
+    assert_ne!(copy2, copy);
+    let b = s.execute("shape.inspect", &json!({"id": copy2[0].0})).unwrap()["box"].clone();
+    assert_eq!((b["x"].as_f64(), b["y"].as_f64()), (Some(300.0), Some(100.0)), "moved along x only");
+    assert_eq!(s.execute("shape.inspect", &json!({"id": copy[0].0})).unwrap()["box"]["x"], 200.0, "the copied shape stayed");
     // Ctrl+click without a drag on the selected copy deselects it and copies nothing.
-    s.pointer(ev(PointerKind::Down, 250.0, 140.0, true)).unwrap();
-    s.pointer(ev(PointerKind::Up, 250.0, 140.0, true)).unwrap();
+    let n = count(&s) - 1;
+    s.pointer(ev(PointerKind::Down, 350.0, 140.0, true)).unwrap();
+    s.pointer(ev(PointerKind::Up, 350.0, 140.0, true)).unwrap();
     assert!(s.doc().unwrap().selection.shapes.is_empty());
     assert_eq!(count(&s), n + 1);
 }
