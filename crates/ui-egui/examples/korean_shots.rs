@@ -1,6 +1,7 @@
 //! Local: headless screenshots of the Korean interface (kittest + wgpu, no window).
 //! `cargo run --release -p deckcraft-ui-egui --example korean_shots -- <out_dir> [lang]`
 //! Writes `<out_dir>/<lang>_{home,insert,preferences,palette,editing}.png`; `lang` is `ko` (default) or `en`.
+//! With `KOREAN_SHOTS_ALL=1` also `<lang>_tab_<tab>.png` for every ribbon tab and `<lang>_dialog_<id>.png`.
 
 use deckcraft_ui_egui::{Services, SlideApp, dialogs::Dialog};
 use serde_json::json;
@@ -37,6 +38,57 @@ fn main() -> Result<(), String> {
     shot(&mut h, "home")?;
     h.state_mut().ui.tab = "Insert".into();
     shot(&mut h, "insert")?;
+    if std::env::var_os("KOREAN_SHOTS_ALL").is_some() {
+        // Every main ribbon tab, the contextual tabs a selection brings up, and every dialog.
+        for tab in ["Home", "Insert", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View"] {
+            h.state_mut().ui.tab = tab.into();
+            shot(&mut h, &format!("tab_{}", tab.replace(' ', "_")))?;
+        }
+        let _ = h.state_mut().run("insert.chart", json!({}));
+        for tab in ["Chart Design", "Shape Format"] {
+            h.state_mut().ui.tab = tab.into();
+            shot(&mut h, &format!("tab_{}", tab.replace(' ', "_")))?;
+        }
+        let _ = h.state_mut().run("insert.table", json!({"rows": 2, "cols": 3}));
+        for tab in ["Table Design", "Layout"] {
+            h.state_mut().ui.tab = tab.into();
+            shot(&mut h, &format!("tab_{}", tab.replace(' ', "_")))?;
+        }
+        let _ = h.state_mut().run("edit.undo", json!({}));
+        let _ = h.state_mut().run("edit.undo", json!({}));
+        let _ = h.state_mut().run("view.slideMaster", json!({}));
+        h.state_mut().ui.tab = "Slide Master".into();
+        shot(&mut h, "tab_Slide_Master")?;
+        let _ = h.state_mut().run("view.closeMaster", json!({}));
+        for id in [
+            "table",
+            "slideSize",
+            "headerFooter",
+            "hyperlink",
+            "setupShow",
+            "zoom",
+            "comment",
+            "altText",
+            "outline",
+            "renameSection",
+            "renameShape",
+            "renameLayout",
+            "paragraph",
+            "about",
+            "export",
+            "symbol",
+            "equation",
+            "spelling",
+            "accessibility",
+            "language",
+            "customShow",
+            "smartart",
+        ] {
+            h.state_mut().dialog = Some(Dialog::new(id));
+            shot(&mut h, &format!("dialog_{id}"))?;
+        }
+        h.state_mut().dialog = None;
+    }
     h.state_mut().ui.tab = "Home".into();
     h.state_mut().dialog = Some(Dialog::new("preferences"));
     shot(&mut h, "preferences")?;

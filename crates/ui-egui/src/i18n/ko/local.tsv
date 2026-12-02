@@ -324,3 +324,85 @@
 	Play/Pause	재생/일시 중지
 	Seek	탐색
 	Media Info	미디어 정보
+
+# Remaining display sites (second pass)
+	{n} presentations	프레젠테이션 {n}개
+	No notes.	슬라이드 노트 없음.
+	Brightness {v}%	밝기 {v}%
+	Contrast {v}%	대비 {v}%
+	Saturation {v}%	채도 {v}%
+	On Click of {name}	{name} 클릭 시
+	WordArt style {n}	WordArt 스타일 {n}
+	Style {i}	스타일 {i}
+
+# Transition and animation effect names (gallery tiles)
+	Appear	나타내기
+	Fade	페이드
+	Fly In	날아오기
+	Float In	떠오르기
+	Wipe	닦아내기
+	Pulse	펄스
+	Spin	회전하기
+	Grow/Shrink	크게/작게
+	Fly Out	날아가기
+	Float Out	가라앉기
+	Lines	선
+	Morph	모핑
+	Push	밀어내기
+	Reveal	드러내기
+	Random Bars	임의 막대
+	Uncover	밀어서 드러내기
+	Cover	덮기
+	Fall Over	넘어지기
+	Drape	커튼 드리우기
+	Curtains	커튼
+	Wind	바람
+	Prestige	프레스티지
+	Fracture	깨지기
+	Crush	구기기
+	Peel Off	벗기기
+	Page Curl	페이지 넘기기
+	Airplane	비행기
+	Origami	종이접기
+	Dissolve	디졸브
+	Blinds	블라인드
+	Clock	시계
+	Ripple	물결
+	Honeycomb	벌집
+	Glitter	반짝이
+	Vortex	소용돌이
+	Shred	조각내기
+	Switch	전환하기
+	Gallery	갤러리
+	Cube	정육면체
+	Doors	문
+	Box	상자
+	Comb	빗살
+	Pan	이동
+	Ferris Wheel	대관람차
+	Conveyor	컨베이어
+	Orbit	궤도
+	Fly Through	통과하기
+	Wheel	시계 방향 회전
+	Grow & Turn	커지면서 회전
+	Shrink & Turn	작아지면서 회전
+	Swivel	회전 이동
+	Bounce	튀어오르기
+	Dissolve In	디졸브 인
+	Dissolve Out	디졸브 아웃
+	Peek In	살짝 들어오기
+	Strips	줄무늬
+	Rise Up	올라오기
+	Spinner	돌아가기
+	Color Pulse	색 펄스
+	Teeter	흔들기
+	Object Color	개체 색
+	Complementary Color	보색
+	Line Color	선 색
+	Fill Color	채우기 색
+	Bold Flash	굵게 깜박이기
+	Disappear	사라지기
+	Arcs	원호
+	Turns	회전 경로
+	Loops	고리
+	Custom Path	사용자 지정 경로

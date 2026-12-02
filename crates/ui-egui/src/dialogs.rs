@@ -137,7 +137,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let cur = app.session.active().map(|s| s.doc.slide_size).unwrap_or(deckcraft_model::defaults::WIDE);
             ui.label(tl!("Slides sized for:"));
             let preset = d.get("preset", "");
-            egui::ComboBox::from_id_salt("sizes").selected_text(if preset.is_empty() { "Custom" } else { &preset }).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("sizes").selected_text(if preset.is_empty() { tl!("Custom") } else { tl!(&preset) }).show_ui(ui, |ui| {
                 for (label, w, h) in deckcraft_model::defaults::SLIDE_SIZES {
                     if ui.selectable_label(preset == *label, tl!(*label)).clicked() {
                         d.fields.insert("preset".into(), label.to_string());
@@ -261,8 +261,12 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 return true;
             }
-            let what = if names.len() == 1 { format!("“{}”", names[0]) } else { format!("{} presentations", names.len()) };
-            ui.label(egui::RichText::new(format!("Do you want to save the changes you made to {what}?")).strong());
+            let what = if names.len() == 1 {
+                format!("“{}”", names[0])
+            } else {
+                crate::i18n::fmt(tl!("{n} presentations"), &[("n", &names.len().to_string())])
+            };
+            ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Do you want to save the changes you made to {what}?"), &[("what", &what)])).strong());
             ui.label(tl!("Your changes will be lost if you don't save them."));
             ui.add_space(8.0);
             let mut done = false;
@@ -389,7 +393,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ui.horizontal(|ui| {
                     ui.label(tl!("Print layout:"));
                     egui::ComboBox::from_id_salt("pdf_layout")
-                        .selected_text(match pdf_layout.as_str() {
+                        .selected_text(tl!(match pdf_layout.as_str() {
                             "notes" => "Notes Pages",
                             "h1" => "Handouts (1 slide per page)",
                             "h2" => "Handouts (2 slides per page)",
@@ -398,7 +402,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                             "h6" => "Handouts (6 slides per page)",
                             "h9" => "Handouts (9 slides per page)",
                             _ => "Full Page Slides",
-                        })
+                        }))
                         .show_ui(ui, |ui| {
                             for (k, l) in [
                                 ("slides", "Full Page Slides"),
@@ -575,7 +579,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 "中文",
                 "العربية",
             ] {
-                let _ = ui.selectable_label(l.starts_with("English (United States)"), l);
+                let _ = ui.selectable_label(l.starts_with("English (United States)"), tl!(l));
             }
             let (ok, cancel) = buttons(ui, "OK");
             ok || cancel

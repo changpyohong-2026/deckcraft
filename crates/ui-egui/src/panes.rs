@@ -157,7 +157,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
         "size" => {
             let mut fields = |ui: &mut Ui, label: &str, id: &str, v: f64, key: &str, cmd: &str, unit: f64| {
                 ui.horizontal(|ui| {
-                    ui.add_sized(vec2(90.0, 20.0), egui::Label::new(label));
+                    ui.add_sized(vec2(90.0, 20.0), egui::Label::new(tl!(label)));
                     if let Some(nv) = widgets::spinner(ui, id, v / unit, 0.1, if unit == 72.0 { "\"" } else { "°" }, 70.0) {
                         run(app, cmd, json!({key: nv * unit}));
                     }
@@ -212,7 +212,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
                 ("Bottom", "bottom", b.inset_b.unwrap_or(3.6)),
             ] {
                 ui.horizontal(|ui| {
-                    ui.add_sized(vec2(60.0, 20.0), egui::Label::new(l));
+                    ui.add_sized(vec2(60.0, 20.0), egui::Label::new(tl!(l)));
                     if let Some(nv) = widgets::spinner(ui, &format!("m{k}"), v, 1.0, " pt", 60.0) {
                         run(app, "format.margins", json!({k: nv.max(0.0)}));
                     }
@@ -651,7 +651,7 @@ fn comments(app: &mut SlideApp, ui: &mut Ui) {
                     txt.clear();
                 }
                 ui.data_mut(|d| d.insert_temp(id, txt));
-                if ui.small_button(if c.resolved { "Reopen" } else { "Resolve" }).clicked() {
+                if ui.small_button(tl!(if c.resolved { "Reopen" } else { "Resolve" })).clicked() {
                     run(app, "comment.resolve", json!({"index": i, "resolved": !c.resolved}));
                 }
                 if ui.small_button("🗑").clicked() {
