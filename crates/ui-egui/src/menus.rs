@@ -52,7 +52,7 @@ pub fn ui_shortcut(app: &mut SlideApp, key: egui::Key, m: Mods) -> bool {
     true
 }
 
-/// ⇧⌘P: search every command by name and run it.
+/// Ctrl+Shift+P (⇧⌘P on macOS): search every command by name and run it.
 pub fn palette(app: &mut SlideApp, ctx: &egui::Context) {
     let Some((mut query, mut sel)) = app.palette.take() else { return };
     let t = Tokens::get(ctx);

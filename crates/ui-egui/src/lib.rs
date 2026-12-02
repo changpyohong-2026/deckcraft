@@ -539,6 +539,10 @@ impl SlideApp {
 
     /// Per-frame logic before layout: styles, control requests, screenshots, shortcuts.
     pub fn logic(&mut self, ctx: &egui::Context) {
+        // Ctrl+= / Ctrl+- / Ctrl+0 zoom the slide (menus.rs), not the whole interface.
+        if ctx.options(|o| o.zoom_with_keyboard) {
+            ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        }
         let scale = self.ui.ui_scale.clamp(0.5, 3.0);
         if (ctx.zoom_factor() - scale).abs() > 1e-3 {
             ctx.set_zoom_factor(scale);
@@ -668,12 +672,24 @@ impl SlideApp {
         }
     }
 
+    /// Run a command bound to a key; a failure shows in the status bar.
+    fn run_key_command(&mut self, id: &str) {
+        if let Err(e) = self.session.execute(id, &json!({})) {
+            self.set_status(e.to_string());
+        }
+    }
+
     /// Keyboard and clipboard for the slide (when no text field has focus).
     fn keyboard(&mut self, ctx: &egui::Context) {
         if ctx.memory(|m| m.focused().is_some()) || self.dialog.as_ref().is_some_and(|d| d.modal()) || self.palette.is_some() {
             return;
         }
-        let events = ctx.input(|i| i.events.clone());
+        // A composition can only be in progress where text is typed; never let a stale one
+        // block the shortcuts below.
+        if self.ime_base.is_some() && self.session.active().is_none_or(|d| d.selection.text.is_none() && d.selection.shapes.len() != 1) {
+            self.ime_base = None;
+        }
+        let (events, shift) = ctx.input(|i| (i.events.clone(), i.modifiers.shift));
         let ime_log = std::env::var_os("DECKCRAFT_IME_LOG").is_some();
         for e in events {
             if ime_log && matches!(e, egui::Event::Ime(_) | egui::Event::Text(_)) {
@@ -704,6 +720,16 @@ impl SlideApp {
                         self.ime_type(&t, false);
                     }
                 }
+                // egui turns Ctrl+Shift+C/V/X into Copy/Paste/Cut: with Shift they are Copy
+                // Formatting (Format Painter), Paste Formatting and Strikethrough.
+                egui::Event::Copy if shift => self.run_key_command("format.painter"),
+                egui::Event::Cut if shift => self.run_key_command("format.strikethrough"),
+                egui::Event::Paste(_) if shift && self.session.painter.is_some() => self.run_key_command("format.painterApply"),
+                egui::Event::Paste(text) if shift => {
+                    if let Err(e) = self.session.execute("edit.pasteText", &json!({"text": text})) {
+                        self.set_status(e.to_string());
+                    }
+                }
                 egui::Event::Copy => {
                     if let Ok(v) = self.session.execute("edit.copy", &json!({}))
                         && let Some(t) = v.get("text").and_then(Value::as_str)
@@ -731,12 +757,16 @@ impl SlideApp {
                         self.set_status(e.to_string());
                     }
                 }
+                // No shortcut fires while an input method is composing (Hangul syllable not yet
+                // committed); the IME owns those keys.
+                egui::Event::Key { pressed: true, .. } if self.ime_base.is_some() => {}
                 egui::Event::Key { key, pressed: true, modifiers, .. } => {
                     let mods = Mods { shift: modifiers.shift, alt: modifiers.alt, cmd: modifiers.command || modifiers.ctrl };
                     if !self.session.tool.drawing_freeform() && menus::ui_shortcut(self, key, mods) {
                         continue;
                     }
-                    let name = key_name(key);
+                    // Shift+= arrives as Plus (Ctrl+Shift+= = superscript).
+                    let name = if mods.shift && key == egui::Key::Plus { "=" } else { key_name(key) };
                     match self.session.key(name, mods) {
                         Ok(_) => {}
                         Err(e) => self.set_status(e.to_string()),
@@ -922,6 +952,20 @@ pub fn key_name(key: egui::Key) -> &'static str {
         F2 => "F2",
         F5 => "F5",
         F7 => "F7",
+        // Punctuation by its character, as the shortcuts are written (`Cmd+Shift+]`, `Cmd+Shift+.`);
+        // with Shift the bracket keys arrive as braces.
+        Period => ".",
+        Comma => ",",
+        Minus => "-",
+        Equals => "=",
+        Plus => "+",
+        OpenBracket | OpenCurlyBracket => "[",
+        CloseBracket | CloseCurlyBracket => "]",
+        Backtick => "`",
+        Semicolon | Colon => ";",
+        Slash | Questionmark => "/",
+        Backslash | Pipe => "\\",
+        Quote => "'",
         other => other.name(),
     }
 }
@@ -1133,7 +1177,8 @@ mod tests {
         app.start_show(1, false);
         ime_frame(&mut app, &ctx, vec![]);
         let at = egui::pos2(700.0, 400.0);
-        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
         ime_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at), button(true)]);
         ime_frame(&mut app, &ctx, vec![button(false)]);
         let show = app.show.as_ref().unwrap();
@@ -1170,6 +1215,116 @@ mod tests {
         ime_frame(&mut app, &ctx, vec![key(egui::Key::F10, egui::Modifiers::SHIFT)]);
         assert!(app.show.as_ref().unwrap().menu_at.is_some());
         assert_eq!(app.show.as_ref().unwrap().state.slide, 0);
+    }
+
+    /// One whole frame as the desktop app runs it (`logic` then `ui`), with `modifiers` held.
+    fn app_frame(app: &mut SlideApp, ctx: &egui::Context, events: Vec<egui::Event>, modifiers: egui::Modifiers) {
+        let raw = egui::RawInput {
+            events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(raw, |ui| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        });
+    }
+
+    fn editor_app() -> (SlideApp, egui::Context, u32) {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut app = SlideApp::new(Session::with_new(), Services::default());
+        app.fonts_ready = true;
+        let title = app.session.doc().unwrap().current_slide().unwrap().shapes[0].id.0;
+        (app, ctx, title)
+    }
+
+    fn last_undo(app: &SlideApp) -> String {
+        app.session.active().unwrap().history.undo.last().map(|e| e.label.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn punctuation_shortcuts_reach_their_commands_from_real_key_events() {
+        let (mut app, ctx, title) = editor_app();
+        let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        app.session.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        // Ctrl+Shift+> : no egui key for '>', so it arrives as Period with Shift.
+        app_frame(&mut app, &ctx, vec![key(egui::Key::Period, cs)], cs);
+        assert_eq!(last_undo(&app), "Increase Font Size");
+        app_frame(&mut app, &ctx, vec![key(egui::Key::Comma, cs)], cs);
+        assert_eq!(last_undo(&app), "Decrease Font Size");
+        // Ctrl+Shift+] arrives as '}' (CloseCurlyBracket).
+        app.run("shape.insert", json!({"preset": "rect", "rect": [10, 10, 50, 50]})).unwrap();
+        app_frame(&mut app, &ctx, vec![key(egui::Key::OpenCurlyBracket, cs)], cs);
+        assert_eq!(last_undo(&app), "Send Backward");
+        app_frame(&mut app, &ctx, vec![key(egui::Key::CloseCurlyBracket, cs)], cs);
+        assert_eq!(last_undo(&app), "Bring Forward");
+    }
+
+    #[test]
+    fn ctrl_equals_zooms_the_slide_not_the_interface() {
+        let (mut app, ctx, _) = editor_app();
+        app_frame(&mut app, &ctx, vec![], egui::Modifiers::NONE);
+        app.canvas_rect.get_or_insert(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0)));
+        let ui_zoom = ctx.zoom_factor();
+        app_frame(&mut app, &ctx, vec![key(egui::Key::Equals, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
+        assert!(app.ui.zoom.is_some(), "the slide zoomed");
+        assert_eq!(ctx.zoom_factor(), ui_zoom, "the interface did not");
+        assert!(!ctx.options(|o| o.zoom_with_keyboard));
+    }
+
+    #[test]
+    fn ctrl_shift_c_and_v_copy_and_paste_formatting() {
+        let (mut app, ctx, title) = editor_app();
+        app.session.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        // egui-winit delivers Ctrl+Shift+C / V as Copy / Paste.
+        app_frame(&mut app, &ctx, vec![egui::Event::Copy], cs);
+        assert!(app.session.painter.is_some(), "Ctrl+Shift+C picked up the formatting");
+        app_frame(&mut app, &ctx, vec![egui::Event::Paste(String::new())], cs);
+        assert_eq!(last_undo(&app), "Paste Formatting");
+        // Plain Ctrl+C still copies.
+        app_frame(&mut app, &ctx, vec![egui::Event::Copy], egui::Modifiers::COMMAND);
+        assert!(!app.session.clipboard.plain.is_empty() || app.session.clipboard.text.is_some() || app.session.clipboard.shapes.len() == 1);
+    }
+
+    #[test]
+    fn no_shortcut_fires_while_hangul_is_composing() {
+        let (mut app, ctx, title) = editor_app();
+        app.session.execute("edit.select", &json!({"ids": [title]})).unwrap();
+        let pre = |t: &str| egui::Event::Ime(egui::ImeEvent::Preedit { text: t.into(), active_range_chars: None });
+        let bold = |app: &mut SlideApp| app.session.execute("format.state", &json!({})).unwrap()["bold"].as_bool().unwrap_or(false);
+        app_frame(&mut app, &ctx, vec![pre("한")], egui::Modifiers::NONE);
+        assert!(app.ime_base.is_some());
+        app_frame(&mut app, &ctx, vec![key(egui::Key::B, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
+        assert!(!bold(&mut app), "Ctrl+B ignored during composition");
+        app_frame(&mut app, &ctx, vec![key(egui::Key::M, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
+        assert_eq!(app.session.doc().unwrap().doc.slides.len(), 1, "Ctrl+M ignored during composition");
+        app_frame(&mut app, &ctx, vec![egui::Event::Ime(egui::ImeEvent::Commit("한".into()))], egui::Modifiers::NONE);
+        let text = app.session.execute("text.get", &json!({"id": title})).unwrap()["text"].as_str().unwrap().to_string();
+        assert_eq!(text, "한");
+        app_frame(&mut app, &ctx, vec![key(egui::Key::M, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
+        assert_eq!(app.session.doc().unwrap().doc.slides.len(), 2, "after the commit Ctrl+M adds a slide");
+    }
+
+    #[test]
+    fn right_click_on_an_object_selects_it_and_opens_the_menu() {
+        let (mut app, ctx, _) = editor_app();
+        let id = app.run("shape.insert", json!({"preset": "rect", "rect": [100, 100, 200, 150]})).unwrap()["id"].as_u64().unwrap();
+        app.session.execute("edit.select", &json!({"ids": []})).unwrap();
+        app_frame(&mut app, &ctx, vec![], egui::Modifiers::NONE);
+        let avail = app.canvas_rect.expect("canvas laid out");
+        let (r, scale) = canvas::layout(&app, avail);
+        let at = egui::pos2(r.min.x + 200.0 * scale, r.min.y + 175.0 * scale);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+        app_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at)], egui::Modifiers::NONE);
+        app_frame(&mut app, &ctx, vec![button(true)], egui::Modifiers::NONE);
+        app_frame(&mut app, &ctx, vec![button(false)], egui::Modifiers::NONE);
+        let sel: Vec<u64> = app.session.active().unwrap().selection.shapes.iter().map(|s| u64::from(s.0)).collect();
+        assert_eq!(sel, vec![id], "right click selected the object under the pointer");
+        assert!(egui::Popup::is_any_open(&ctx), "the context menu is open");
     }
 
     #[test]

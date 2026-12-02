@@ -263,7 +263,10 @@ const ARROW_HIDE_SECS: f64 = 3.0;
 
 /// Key presses of one frame of one window.
 fn pressed_keys(i: &egui::InputState) -> Vec<(egui::Key, egui::Modifiers)> {
-    i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect()
+    i.events
+        .iter()
+        .filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None })
+        .collect()
 }
 
 /// One key press during the show, from the slide window or the Presenter View window.
@@ -704,7 +707,8 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         _ => {}
     }
     // Cursor: drawing tools show a crosshair; the laser hides the arrow; the arrow follows Arrow Options.
-    let laser = !menu_open && (show.pointer == Pointer::Laser || (show.pointer == Pointer::Arrow && ctrl_down && ctx.input(|i| i.pointer.primary_down())));
+    let laser =
+        !menu_open && (show.pointer == Pointer::Laser || (show.pointer == Pointer::Arrow && ctrl_down && ctx.input(|i| i.pointer.primary_down())));
     if menu_open {
         ctx.set_cursor_icon(egui::CursorIcon::Default);
     } else if show.pointer.draws() {

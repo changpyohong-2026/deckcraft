@@ -50,13 +50,13 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
         if icon_toggle(&mut child, Icon::Home, "Home", true, false).clicked() {
             let _ = app.run("file.new", json!({}));
         }
-        if icon_toggle(&mut child, Icon::Save, "Save (⌘S)", has_doc, false).clicked() {
+        if icon_toggle(&mut child, Icon::Save, &shortcut_tip("Save", "Cmd+S"), has_doc, false).clicked() {
             app.save();
         }
-        if icon_toggle(&mut child, Icon::Undo, "Undo (⌘Z)", enabled(app, "edit.undo"), false).clicked() {
+        if icon_toggle(&mut child, Icon::Undo, &shortcut_tip("Undo", "Cmd+Z"), enabled(app, "edit.undo"), false).clicked() {
             run(app, "edit.undo", json!({}));
         }
-        if icon_toggle(&mut child, Icon::Redo, "Redo (⌘Y)", enabled(app, "edit.redo"), false).clicked() {
+        if icon_toggle(&mut child, Icon::Redo, &shortcut_tip("Redo", "Cmd+Y"), enabled(app, "edit.redo"), false).clicked() {
             run(app, "edit.redo", json!({}));
         }
         if icon_toggle(&mut child, Icon::PlayFromStart, "Play from Start (F5)", has_doc, false).clicked() {
@@ -72,7 +72,7 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
         right.spacing_mut().item_spacing.x = 6.0;
-        if icon_toggle(&mut right, Icon::Search, "Search commands (⇧⌘P)", true, false).clicked() {
+        if icon_toggle(&mut right, Icon::Search, &shortcut_tip("Search commands", "Cmd+Shift+P"), true, false).clicked() {
             app.palette = Some((String::new(), 0));
         }
         let share = right.add(
@@ -243,6 +243,11 @@ fn tip(id: &str, label: &str) -> String {
     }
 }
 
+/// A tooltip: the label in the interface language and the shortcut as this platform writes it.
+pub fn shortcut_tip(label: &str, shortcut: &str) -> String {
+    format!("{} ({})", tl!(label), pretty_shortcut(shortcut))
+}
+
 pub fn pretty_shortcut(s: &str) -> String {
     if cfg!(target_os = "macos") {
         s.replace("Cmd+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥").replace("Ctrl+", "⌃")
@@ -268,7 +273,7 @@ pub fn fmt_state(app: &mut SlideApp) -> Value {
 fn clipboard_group(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         let (main, arrow) = big_button_ex(ui, Icon::Paste, "Paste", enabled(app, "edit.paste"), true, false);
-        if main.on_hover_text(tl!("Paste (⌘V)")).clicked() {
+        if main.on_hover_text(shortcut_tip("Paste", "Cmd+V")).clicked() {
             run(app, "edit.paste", json!({}));
         }
         if let Some(a) = arrow {
@@ -354,7 +359,7 @@ fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
 fn slides_group(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         let (main, arrow) = big_button_ex(ui, Icon::NewSlide, "New\nSlide", enabled(app, "slide.new"), true, false);
-        if main.on_hover_text(tl!("New Slide (⇧⌘N)")).clicked() {
+        if main.on_hover_text(shortcut_tip("New Slide", "Cmd+M")).clicked() {
             run(app, "slide.new", json!({}));
         }
         if let Some(a) = arrow {
