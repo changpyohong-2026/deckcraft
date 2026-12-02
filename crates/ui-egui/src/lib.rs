@@ -1059,6 +1059,119 @@ mod tests {
         assert_eq!(text(&mut app), "한글 ok");
     }
 
+    /// An app with a three-slide deck, ready for show frames.
+    fn show_app(presenter: bool) -> (SlideApp, egui::Context) {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut app = SlideApp::new(Session::with_new(), Services::default());
+        app.fonts_ready = true;
+        app.ui.presenter_view = presenter;
+        app.run("slide.new", json!({})).unwrap();
+        app.run("slide.new", json!({})).unwrap();
+        assert_eq!(app.session.doc().unwrap().doc.slides.len(), 3);
+        (app, ctx)
+    }
+
+    fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }
+    }
+
+    thread_local! {
+        static PRESENTER_EVENTS: RefCell<Vec<egui::Event>> = const { RefCell::new(Vec::new()) };
+        static PRESENTER_FRAMES: RefCell<usize> = const { RefCell::new(0) };
+    }
+
+    /// Presenter View as a real second window: its frame runs with its own input, as eframe does.
+    fn install_presenter_renderer(ctx: &egui::Context) {
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(|ctx, vp| {
+            let events = PRESENTER_EVENTS.with(|e| std::mem::take(&mut *e.borrow_mut()));
+            PRESENTER_FRAMES.with(|n| *n.borrow_mut() += 1);
+            let raw = egui::RawInput {
+                viewport_id: vp.ids.this,
+                viewports: std::iter::once((vp.ids.this, egui::ViewportInfo::default())).collect(),
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 700.0))),
+                ..Default::default()
+            };
+            let mut cb = vp.viewport_ui_cb;
+            let _ = ctx.run_ui(raw, |ui| cb(ui));
+        });
+    }
+
+    #[test]
+    fn esc_in_the_presenter_view_window_ends_the_show() {
+        let (mut app, ctx) = show_app(true);
+        install_presenter_renderer(&ctx);
+        app.start_show(0, false);
+        ime_frame(&mut app, &ctx, vec![]);
+        assert!(PRESENTER_FRAMES.with(|n| *n.borrow()) >= 1, "Presenter View ran as its own viewport");
+        // → in the presenter window advances exactly one slide (not also through the slide window).
+        PRESENTER_EVENTS.with(|e| e.borrow_mut().push(key(egui::Key::ArrowRight, egui::Modifiers::NONE)));
+        ime_frame(&mut app, &ctx, vec![]);
+        assert_eq!(app.show.as_ref().unwrap().state.slide, 1);
+        // Esc typed while the Presenter View window has focus: the slide window sees nothing.
+        PRESENTER_EVENTS.with(|e| e.borrow_mut().push(key(egui::Key::Escape, egui::Modifiers::NONE)));
+        ime_frame(&mut app, &ctx, vec![]);
+        assert!(app.show.is_none(), "Esc in Presenter View ends the show");
+    }
+
+    #[test]
+    fn esc_in_the_slide_window_ends_the_show() {
+        let (mut app, ctx) = show_app(false);
+        app.start_show(0, false);
+        ime_frame(&mut app, &ctx, vec![]);
+        assert!(app.show.is_some());
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.show.is_none());
+    }
+
+    #[test]
+    fn right_click_in_the_show_opens_the_menu_instead_of_going_back() {
+        let (mut app, ctx) = show_app(false);
+        app.start_show(1, false);
+        ime_frame(&mut app, &ctx, vec![]);
+        let at = egui::pos2(700.0, 400.0);
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+        ime_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at), button(true)]);
+        ime_frame(&mut app, &ctx, vec![button(false)]);
+        let show = app.show.as_ref().unwrap();
+        assert_eq!(show.state.slide, 1, "right click no longer goes to the previous slide");
+        assert_eq!(show.menu_at, Some(at), "the show menu opened at the pointer");
+        ime_frame(&mut app, &ctx, vec![]);
+        assert!(app.show.as_ref().unwrap().menu_at.is_some(), "the menu stays open");
+        // Esc closes the menu first; the show goes on. A second Esc ends it.
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        let show = app.show.as_ref().expect("Esc with the menu open does not end the show");
+        assert!(show.menu_at.is_none());
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.show.is_none());
+    }
+
+    #[test]
+    fn show_pointer_keys_pick_pen_eraser_laser_and_arrow() {
+        let (mut app, ctx) = show_app(false);
+        app.start_show(0, false);
+        ime_frame(&mut app, &ctx, vec![]);
+        let ctrl = egui::Modifiers::COMMAND;
+        let pointer = |app: &SlideApp| app.show.as_ref().unwrap().pointer;
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::P, ctrl)]);
+        assert_eq!(pointer(&app), show::Pointer::Pen);
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::E, ctrl)]);
+        assert_eq!(pointer(&app), show::Pointer::Eraser, "Ctrl+E picks the eraser");
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::L, ctrl)]);
+        assert_eq!(pointer(&app), show::Pointer::Laser);
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::A, ctrl)]);
+        assert_eq!(pointer(&app), show::Pointer::Arrow);
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::H, ctrl)]);
+        assert_eq!(app.show.as_ref().unwrap().arrow, show::ArrowVis::Hidden);
+        // Shift+F10 opens the menu too.
+        ime_frame(&mut app, &ctx, vec![key(egui::Key::F10, egui::Modifiers::SHIFT)]);
+        assert!(app.show.as_ref().unwrap().menu_at.is_some());
+        assert_eq!(app.show.as_ref().unwrap().state.slide, 0);
+    }
+
     #[test]
     fn save_of_a_new_deck_suggests_pptx() {
         let (mut app, asked) = app_answering(None);

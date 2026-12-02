@@ -27,8 +27,21 @@ pub struct Show {
     tex: Option<(Key, TextureHandle)>,
     next_tex: Option<(usize, TextureHandle)>,
     blank: Option<Color32>,
-    pen: bool,
-    strokes: Vec<Vec<Pos2>>,
+    /// What the mouse does: arrow, laser, pen, highlighter or eraser (Pointer Options).
+    pub pointer: Pointer,
+    /// When the arrow pointer is shown (Arrow Options).
+    pub arrow: ArrowVis,
+    /// Ink on the current slide (cleared when the slide changes, as before).
+    strokes: Vec<Ink>,
+    /// Ctrl+M: ink markup hidden (kept, not drawn).
+    ink_hidden: bool,
+    /// The right-click / Shift+F10 menu, open at this position.
+    pub menu_at: Option<Pos2>,
+    /// The See All Slides list (Ctrl+S or the menu).
+    pub all_slides: bool,
+    /// The slide shown before the current one (Last Viewed).
+    shown_slide: usize,
+    pub last_viewed: Option<usize>,
     goto: String,
     started: bool,
     show_start: f64,
@@ -49,6 +62,37 @@ struct Key {
     hidden: Vec<ShapeId>,
 }
 
+/// Pointer Options in the slide-show menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    Arrow,
+    Laser,
+    Pen,
+    Highlighter,
+    Eraser,
+}
+
+impl Pointer {
+    /// Pen, highlighter and eraser take the mouse drag (a click does not advance).
+    fn draws(self) -> bool {
+        matches!(self, Pointer::Pen | Pointer::Highlighter | Pointer::Eraser)
+    }
+}
+
+/// Arrow Options: Automatic hides the arrow after 3 s without mouse movement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrowVis {
+    Automatic,
+    Visible,
+    Hidden,
+}
+
+/// One ink stroke in slide-relative coordinates (0..1).
+struct Ink {
+    pts: Vec<Pos2>,
+    highlighter: bool,
+}
+
 struct Transition {
     old: Option<TextureHandle>,
     start: f64,
@@ -59,8 +103,10 @@ struct Transition {
 
 impl Show {
     pub fn new(doc: &Presentation, from: usize, reading: bool, presenter: bool) -> Self {
+        let state = ShowState::start_at(doc, from);
+        let from = state.slide;
         Show {
-            state: ShowState::start_at(doc, from),
+            state,
             reading,
             presenter,
             preview_only: false,
@@ -74,8 +120,14 @@ impl Show {
             tex: None,
             next_tex: None,
             blank: None,
-            pen: false,
+            pointer: Pointer::Arrow,
+            arrow: ArrowVis::Automatic,
             strokes: vec![],
+            ink_hidden: false,
+            menu_at: None,
+            all_slides: false,
+            shown_slide: from,
+            last_viewed: None,
             goto: String::new(),
             started: false,
             show_start: 0.0,
@@ -128,6 +180,10 @@ impl Show {
                 self.step_start = now;
                 self.step_end = now;
                 self.strokes.clear();
+                if self.shown_slide != i {
+                    self.last_viewed = Some(self.shown_slide);
+                    self.shown_slide = i;
+                }
                 if self.preview_only {
                     return false;
                 }
@@ -202,6 +258,226 @@ fn quad_mesh(tex: Option<egui::TextureId>, rect: Rect, l: &Layer, color: Color32
     m
 }
 
+/// Automatic arrow: hidden after this many seconds without mouse movement.
+const ARROW_HIDE_SECS: f64 = 3.0;
+
+/// Key presses of one frame of one window.
+fn pressed_keys(i: &egui::InputState) -> Vec<(egui::Key, egui::Modifiers)> {
+    i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None }).collect()
+}
+
+/// One key press during the show, from the slide window or the Presenter View window.
+/// `center` is where Shift+F10 opens the menu.
+fn handle_key(show: &mut Show, doc: &Presentation, k: egui::Key, m: egui::Modifiers, center: Pos2, keep: &mut bool, actions: &mut Vec<ShowAction>) {
+    use egui::Key::*;
+    if show.menu_at.is_some() || show.all_slides {
+        // The menu closes itself on Esc; the slide list closes here.
+        if k == Escape {
+            show.all_slides = false;
+            show.menu_at = None;
+        }
+        return;
+    }
+    if m.command || m.ctrl {
+        match k {
+            P => show.pointer = Pointer::Pen,
+            A => {
+                show.pointer = Pointer::Arrow;
+                if show.arrow == ArrowVis::Hidden {
+                    show.arrow = ArrowVis::Automatic;
+                }
+            }
+            E => show.pointer = Pointer::Eraser,
+            L => show.pointer = if show.pointer == Pointer::Laser { Pointer::Arrow } else { Pointer::Laser },
+            H => {
+                show.pointer = Pointer::Arrow;
+                show.arrow = ArrowVis::Hidden;
+            }
+            M => show.ink_hidden = !show.ink_hidden,
+            S => show.all_slides = true,
+            _ => {}
+        }
+        if matches!(k, P | A | E | L | H | M | S) {
+            return;
+        }
+    }
+    match k {
+        Escape | Minus => *keep = false,
+        F10 if m.shift => show.menu_at = Some(center),
+        ArrowRight | ArrowDown | Space | PageDown | N => {
+            if show.ended {
+                *keep = false;
+            } else {
+                actions.push(show.state.next(doc));
+            }
+        }
+        Enter => {
+            if let Ok(n) = show.goto.parse::<usize>() {
+                actions.push(show.state.goto(doc, n.saturating_sub(1)));
+                show.goto.clear();
+            } else if show.ended {
+                *keep = false;
+            } else {
+                actions.push(show.state.next(doc));
+            }
+        }
+        ArrowLeft | ArrowUp | Backspace | PageUp | P => {
+            show.ended = false;
+            actions.push(show.state.prev(doc));
+        }
+        Home => actions.push(show.state.goto(doc, 0)),
+        End => actions.push(show.state.goto(doc, doc.slides.len().saturating_sub(1))),
+        B | Period => show.blank = if show.blank == Some(Color32::BLACK) { None } else { Some(Color32::BLACK) },
+        W | Comma => show.blank = if show.blank == Some(Color32::WHITE) { None } else { Some(Color32::WHITE) },
+        E => show.strokes.clear(),
+        Num0 | Num1 | Num2 | Num3 | Num4 | Num5 | Num6 | Num7 | Num8 | Num9 => {
+            show.goto.push_str(k.name());
+        }
+        _ => {}
+    }
+}
+
+/// What a show-menu item asks for (applied after the menu is drawn).
+enum MenuCmd {
+    Next,
+    Previous,
+    Goto(usize),
+    AllSlides,
+    Pointer(Pointer),
+    Arrow(ArrowVis),
+    EraseAll,
+    Blank(Color32),
+    ToggleInk,
+    End,
+}
+
+/// The slide-show context menu (right click, Shift+F10).
+fn show_menu(resp: &egui::Response, show: &mut Show, doc: &Presentation, now: f64, keep: &mut bool) {
+    let Some(at) = show.menu_at else { return };
+    let mut open = true;
+    let mut cmd: Option<MenuCmd> = None;
+    let (pointer, arrow, last, blank, ink_hidden, ended, has_ink) =
+        (show.pointer, show.arrow, show.last_viewed, show.blank, show.ink_hidden, show.ended, !show.strokes.is_empty());
+    egui::Popup::menu(resp).id(resp.id.with("show_menu")).at_position(at).open_bool(&mut open).show(|ui| {
+        ui.set_min_width(190.0);
+        let mut item = |ui: &mut Ui, enabled: bool, checked: bool, label: &str, c: MenuCmd| {
+            let text = if checked { format!("✔ {}", tl!(label)) } else { tl!(label).to_string() };
+            if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
+                cmd = Some(c);
+                ui.close();
+            }
+        };
+        item(ui, !ended, false, "Next", MenuCmd::Next);
+        item(ui, true, false, "Previous", MenuCmd::Previous);
+        item(ui, last.is_some(), false, "Last Viewed", MenuCmd::Goto(last.unwrap_or(0)));
+        item(ui, true, false, "See All Slides", MenuCmd::AllSlides);
+        ui.separator();
+        ui.menu_button(tl!("Pointer Options"), |ui| {
+            item(ui, true, pointer == Pointer::Laser, "Laser Pointer", MenuCmd::Pointer(Pointer::Laser));
+            item(ui, true, pointer == Pointer::Pen, "Pen", MenuCmd::Pointer(Pointer::Pen));
+            item(ui, true, pointer == Pointer::Highlighter, "Highlighter", MenuCmd::Pointer(Pointer::Highlighter));
+            item(ui, has_ink, pointer == Pointer::Eraser, "Eraser", MenuCmd::Pointer(Pointer::Eraser));
+            item(ui, has_ink, false, "Erase All Ink on Slide", MenuCmd::EraseAll);
+            ui.separator();
+            ui.menu_button(tl!("Arrow Options"), |ui| {
+                item(ui, true, arrow == ArrowVis::Automatic, "Automatic", MenuCmd::Arrow(ArrowVis::Automatic));
+                item(ui, true, arrow == ArrowVis::Visible, "Visible", MenuCmd::Arrow(ArrowVis::Visible));
+                item(ui, true, arrow == ArrowVis::Hidden, "Hidden", MenuCmd::Arrow(ArrowVis::Hidden));
+            });
+        });
+        ui.menu_button(tl!("Screen"), |ui| {
+            item(ui, true, blank == Some(Color32::BLACK), "Black Screen", MenuCmd::Blank(Color32::BLACK));
+            item(ui, true, blank == Some(Color32::WHITE), "White Screen", MenuCmd::Blank(Color32::WHITE));
+            item(ui, true, ink_hidden, "Hide Ink Markup", MenuCmd::ToggleInk);
+        });
+        ui.separator();
+        item(ui, true, false, "End Show", MenuCmd::End);
+    });
+    if !open || cmd.is_some() {
+        show.menu_at = None;
+    }
+    let a = match cmd {
+        None => return,
+        Some(MenuCmd::Next) => show.state.next(doc),
+        Some(MenuCmd::Previous) => {
+            show.ended = false;
+            show.state.prev(doc)
+        }
+        Some(MenuCmd::Goto(i)) => {
+            show.ended = false;
+            show.state.goto(doc, i)
+        }
+        Some(MenuCmd::AllSlides) => {
+            show.all_slides = true;
+            ShowAction::None
+        }
+        Some(MenuCmd::Pointer(p)) => {
+            show.pointer = p;
+            ShowAction::None
+        }
+        Some(MenuCmd::Arrow(v)) => {
+            show.pointer = Pointer::Arrow;
+            show.arrow = v;
+            ShowAction::None
+        }
+        Some(MenuCmd::EraseAll) => {
+            show.strokes.clear();
+            ShowAction::None
+        }
+        Some(MenuCmd::Blank(c)) => {
+            show.blank = if show.blank == Some(c) { None } else { Some(c) };
+            ShowAction::None
+        }
+        Some(MenuCmd::ToggleInk) => {
+            show.ink_hidden = !show.ink_hidden;
+            ShowAction::None
+        }
+        Some(MenuCmd::End) => {
+            *keep = false;
+            ShowAction::None
+        }
+    };
+    if !show.apply(a, doc, now) {
+        *keep = false;
+    }
+}
+
+/// See All Slides: every slide by number and title; a click goes there.
+fn all_slides(ctx: &egui::Context, show: &mut Show, doc: &Presentation, now: f64, keep: &mut bool) {
+    if !show.all_slides {
+        return;
+    }
+    let mut open = true;
+    let mut go = None;
+    egui::Window::new(tl!("See All Slides"))
+        .id(egui::Id::new("deckcraft_show_all_slides"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .open(&mut open)
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                for (i, s) in doc.slides.iter().enumerate() {
+                    let title = s.title();
+                    let label = if title.trim().is_empty() { format!("{}", i + 1) } else { format!("{}  {}", i + 1, title.trim()) };
+                    if ui.selectable_label(i == show.state.slide, label).clicked() {
+                        go = Some(i);
+                    }
+                }
+            });
+        });
+    if !open || go.is_some() {
+        show.all_slides = false;
+    }
+    if let Some(i) = go {
+        show.ended = false;
+        let a = show.state.goto(doc, i);
+        if !show.apply(a, doc, now) {
+            *keep = false;
+        }
+    }
+}
+
 pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let Some(doc) = app.session.active().map(|d| d.doc.clone()) else {
@@ -222,61 +498,32 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         show.after_enter(&doc, now);
     }
     let mut keep = true;
-    // Input.
-    let (keys, clicked, secondary, moved) = ctx.input(|i| {
-        let keys: Vec<(egui::Key, egui::Modifiers)> = i
-            .events
-            .iter()
-            .filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, *modifiers)) } else { None })
-            .collect();
-        (keys, i.pointer.primary_clicked(), i.pointer.secondary_clicked(), i.pointer.delta().length() > 0.0)
+    let full = ui.max_rect();
+    // Input. While the show menu or the slide list is open, keys and clicks belong to them.
+    let menu_open = show.menu_at.is_some() || show.all_slides;
+    let (keys, clicked, secondary, moved, ctrl_down, pointer_pos) = ctx.input(|i| {
+        (
+            pressed_keys(i),
+            i.pointer.primary_clicked(),
+            i.pointer.secondary_clicked(),
+            i.pointer.delta().length() > 0.0,
+            i.modifiers.command || i.modifiers.ctrl,
+            i.pointer.interact_pos().or(i.pointer.hover_pos()),
+        )
     });
     if moved {
         show.last_move = now;
     }
     let mut actions: Vec<ShowAction> = vec![];
     for (k, m) in keys {
-        use egui::Key::*;
-        match k {
-            Escape | Minus => keep = false,
-            ArrowRight | ArrowDown | Space | PageDown | N => {
-                if show.ended {
-                    keep = false;
-                } else {
-                    actions.push(show.state.next(&doc));
-                }
-            }
-            Enter => {
-                if let Ok(n) = show.goto.parse::<usize>() {
-                    actions.push(show.state.goto(&doc, n.saturating_sub(1)));
-                    show.goto.clear();
-                } else if show.ended {
-                    keep = false;
-                } else {
-                    actions.push(show.state.next(&doc));
-                }
-            }
-            ArrowLeft | ArrowUp | Backspace | PageUp | P if !(k == P && m.command) => {
-                show.ended = false;
-                actions.push(show.state.prev(&doc));
-            }
-            P if m.command => show.pen = !show.pen,
-            A if m.command => show.pen = false,
-            Home => actions.push(show.state.goto(&doc, 0)),
-            End => actions.push(show.state.goto(&doc, doc.slides.len().saturating_sub(1))),
-            B | Period => show.blank = if show.blank == Some(Color32::BLACK) { None } else { Some(Color32::BLACK) },
-            W | Comma => show.blank = if show.blank == Some(Color32::WHITE) { None } else { Some(Color32::WHITE) },
-            E => show.strokes.clear(),
-            Num0 | Num1 | Num2 | Num3 | Num4 | Num5 | Num6 | Num7 | Num8 | Num9 => {
-                show.goto.push_str(k.name());
-            }
-            _ => {}
-        }
+        handle_key(&mut show, &doc, k, m, full.center(), &mut keep, &mut actions);
     }
-    let media_click = if clicked && !show.pen && !show.ended && show.blank.is_none() { media_hit(&ctx, ui, &show, &doc) } else { None };
+    // A click with Ctrl held is the temporary laser pointer: it does not advance.
+    let click = clicked && !menu_open && !ctrl_down && !show.pointer.draws();
+    let media_click = if click && !show.ended && show.blank.is_none() { media_hit(&ctx, ui, &show, &doc) } else { None };
     if let Some((id, clip)) = media_click {
         app.media.toggle(&doc, id, &clip, crate::media::Owner::Show);
-    } else if clicked && !show.pen && !show.reading_bar_hit(&ctx) {
+    } else if click && !show.reading_bar_hit(&ctx) {
         if show.ended {
             keep = false;
         } else if show.blank.is_some() {
@@ -285,7 +532,11 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
             actions.push(show.state.next(&doc));
         }
     }
-    if secondary && !show.ended {
+    // Right click opens the show menu (PowerPoint), it no longer goes back a slide.
+    if secondary && !show.reading {
+        show.all_slides = false;
+        show.menu_at = pointer_pos.or(Some(full.center()));
+    } else if secondary && show.reading && !show.ended {
         actions.push(show.state.prev(&doc));
     }
     // Step clock.
@@ -317,7 +568,6 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     }
     show_media(app, &mut show, &doc);
     // Draw.
-    let full = ui.max_rect();
     let painter = ui.painter_at(full);
     painter.rect_filled(full, CornerRadius::ZERO, Color32::BLACK);
     let avail = if show.reading { Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - 34.0)) } else { full };
@@ -428,26 +678,64 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     if let Some(c) = show.blank {
         painter.rect_filled(full, CornerRadius::ZERO, c);
     }
-    // Pen.
-    let resp = ui.interact(full, ui.id().with("show_pen"), if show.pen { Sense::drag() } else { Sense::hover() });
-    if show.pen {
-        if resp.drag_started() {
-            show.strokes.push(vec![]);
+    // Pointer: pen / highlighter draw, the eraser removes the strokes it touches.
+    let pen_id = ui.id().with("show_pen");
+    let resp = ui.interact(full, pen_id, if show.pointer.draws() && !menu_open { Sense::click_and_drag() } else { Sense::click() });
+    let to_slide = |p: Pos2| pos2((p.x - srect.min.x) / srect.width(), (p.y - srect.min.y) / srect.height());
+    let to_screen = |q: &Pos2| pos2(srect.min.x + q.x * srect.width(), srect.min.y + q.y * srect.height());
+    match show.pointer {
+        Pointer::Pen | Pointer::Highlighter if !menu_open => {
+            if resp.drag_started() {
+                show.strokes.push(Ink { pts: vec![], highlighter: show.pointer == Pointer::Highlighter });
+            }
+            if resp.dragged()
+                && let (Some(p), Some(s)) = (resp.interact_pointer_pos(), show.strokes.last_mut())
+            {
+                s.pts.push(to_slide(p));
+            }
         }
-        if resp.dragged()
-            && let (Some(p), Some(s)) = (resp.interact_pointer_pos(), show.strokes.last_mut())
-        {
-            s.push(pos2((p.x - srect.min.x) / srect.width(), (p.y - srect.min.y) / srect.height()));
+        Pointer::Eraser if !menu_open => {
+            if (resp.dragged() || resp.drag_started() || resp.clicked())
+                && let Some(p) = resp.interact_pointer_pos()
+            {
+                show.strokes.retain(|s| !s.pts.iter().any(|q| to_screen(q).distance(p) < 12.0));
+            }
         }
-        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-    } else if now - show.last_move > 2.5 && !show.reading {
-        ctx.set_cursor_icon(egui::CursorIcon::None);
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        _ => {}
     }
-    let pen_col = theme::to_color32(doc.show.pen_color);
-    for s in &show.strokes {
-        let pts: Vec<Pos2> = s.iter().map(|q| pos2(srect.min.x + q.x * srect.width(), srect.min.y + q.y * srect.height())).collect();
-        painter.add(egui::Shape::line(pts, Stroke::new(3.0, pen_col)));
+    // Cursor: drawing tools show a crosshair; the laser hides the arrow; the arrow follows Arrow Options.
+    let laser = !menu_open && (show.pointer == Pointer::Laser || (show.pointer == Pointer::Arrow && ctrl_down && ctx.input(|i| i.pointer.primary_down())));
+    if menu_open {
+        ctx.set_cursor_icon(egui::CursorIcon::Default);
+    } else if show.pointer.draws() {
+        ctx.set_cursor_icon(if show.pointer == Pointer::Eraser { egui::CursorIcon::Cell } else { egui::CursorIcon::Crosshair });
+    } else if laser {
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+    } else if !show.reading {
+        let hide = match show.arrow {
+            ArrowVis::Visible => false,
+            ArrowVis::Hidden => true,
+            ArrowVis::Automatic => now - show.last_move > ARROW_HIDE_SECS,
+        };
+        if hide {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        } else if show.arrow == ArrowVis::Automatic {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
+    }
+    if !show.ink_hidden {
+        let pen_col = theme::to_color32(doc.show.pen_color);
+        for s in &show.strokes {
+            let pts: Vec<Pos2> = s.pts.iter().map(to_screen).collect();
+            let stroke = if s.highlighter { Stroke::new(16.0, Color32::from_rgba_unmultiplied(255, 230, 0, 110)) } else { Stroke::new(3.0, pen_col) };
+            painter.add(egui::Shape::line(pts, stroke));
+        }
+    }
+    if laser && let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+        let c = theme::to_color32(doc.show.laser_color);
+        painter.circle_filled(p, 11.0, c.gamma_multiply(0.3));
+        painter.circle_filled(p, 6.0, c);
+        ctx.request_repaint();
     }
     // Reading view bar / on-screen controls.
     if show.reading {
@@ -478,7 +766,7 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
             let a = show.state.prev(&doc);
             show.apply(a, &doc, now);
         }
-    } else if now - show.last_move < 2.5 {
+    } else if now - show.last_move < ARROW_HIDE_SECS && show.arrow != ArrowVis::Hidden && !menu_open {
         let bar = Rect::from_min_size(pos2(full.min.x + 20.0, full.max.y - 50.0), vec2(250.0, 34.0));
         painter.rect_filled(bar, CornerRadius::same(17), Color32::from_black_alpha(140));
         let mut child =
@@ -494,8 +782,8 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
                 keep = false;
             }
         }
-        if b(&mut child, if show.pen { "✏ on" } else { "✏" }).clicked() {
-            show.pen = !show.pen;
+        if b(&mut child, if show.pointer == Pointer::Pen { "✏ on" } else { "✏" }).clicked() {
+            show.pointer = if show.pointer == Pointer::Pen { Pointer::Arrow } else { Pointer::Pen };
         }
         if b(&mut child, "⬛").clicked() {
             show.blank = Some(Color32::BLACK);
@@ -519,9 +807,14 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         );
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
+    // The right-click / Shift+F10 menu and the See All Slides list.
+    if !show.reading {
+        show_menu(&resp, &mut show, &doc, now, &mut keep);
+        all_slides(&ctx, &mut show, &doc, now, &mut keep);
+    }
     // Presenter view in a second window.
     if show.presenter && !show.reading && !show.ended {
-        presenter_window(&ctx, &mut show, &doc, now, &mut keep);
+        presenter_window(&ctx, &mut show, &doc, now, full.center(), &mut keep);
     }
     if keep {
         app.show = Some(show);
@@ -594,7 +887,7 @@ impl Show {
     }
 }
 
-fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, now: f64, keep: &mut bool) {
+fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, now: f64, center: Pos2, keep: &mut bool) {
     let cur = show.state.slide;
     let next = deckcraft_anim::show_order(doc).into_iter().find(|i| *i > cur);
     let cur_tex = show.tex.as_ref().map(|(_, t)| t.clone());
@@ -616,10 +909,17 @@ fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, no
     let notes = doc.slides.get(cur).map(|s| s.notes_text()).unwrap_or_default();
     let elapsed = now - show.show_start;
     let mut actions = vec![];
+    let mut keys = vec![];
     ctx.show_viewport_immediate(
-        egui::ViewportId::from_hash_of("deckcraft_presenter"),
+        presenter_viewport(),
         egui::ViewportBuilder::default().with_title("Presenter View — DeckCraft").with_inner_size([1100.0, 700.0]),
-        |ui, _| {
+        |ui, class| {
+            // Keys typed while this window has focus arrive in its own input, not the slide
+            // window's (Esc must end the show from either). Embedded (no second OS window), the
+            // input is the slide window's and was handled there already.
+            if class == egui::ViewportClass::Immediate {
+                keys = ui.input(pressed_keys);
+            }
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_gray(24)).inner_margin(egui::Margin::same(16))).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -687,9 +987,17 @@ fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, no
             }
         },
     );
+    for (k, m) in keys {
+        handle_key(show, doc, k, m, center, keep, &mut actions);
+    }
     for a in actions {
         if !show.apply(a, doc, now) {
             *keep = false;
         }
     }
+}
+
+/// The Presenter View window's viewport.
+pub fn presenter_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("deckcraft_presenter")
 }
