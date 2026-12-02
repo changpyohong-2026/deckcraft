@@ -208,6 +208,23 @@ fn apply_user_fonts(fonts: &mut FontDefinitions, slots: &[(&str, FontFamily)]) {
         }
         fonts.families.entry(family.clone()).or_default().insert(0, name);
     }
+    // `fallback.{ttf,otf,ttc}`: last in every family, for scripts the faces above lack
+    // (e.g. Hangul; a .ttc uses its first face).
+    for ext in ["ttf", "otf", "ttc"] {
+        let path = dir.join(format!("fallback.{ext}"));
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        if !meta.is_file() || meta.len() > 32 << 20 {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let name = "user-fallback".to_string();
+        log::info!("interface fallback font: {}", path.display());
+        fonts.font_data.insert(name.clone(), std::sync::Arc::new(FontData::from_owned(bytes)));
+        for family in fonts.families.values_mut() {
+            family.push(name.clone());
+        }
+        break;
+    }
 }
 
 pub fn bold(size: f32) -> egui::FontId {
